@@ -25,7 +25,7 @@ Litmus: *would every product need this, the same way?* Yes → here. No → the 
 
 ## How it fits the family
 
-**DeepWater** (the research engine) and **remember.ninja** (the memory API) are external services. **deep.agent** is the shared **agentic core**. **DeepSignal** imports it and adds objective-first decision intelligence; **DeepFinance** is a *configuration* of DeepSignal; **Doggen** (buildme.live) imports it for its own domain; **Nessie** (agentic Slack, the core's origin) re-implements its agent on it. All authenticate against **one SSO** — [Unlike Other Authenticator](https://authentication.unlikeotherai.com) — so they share the same principals, memory namespacing and data wall ([identity-and-data-separation.md](identity-and-data-separation.md)).
+**DeepWater** (the research engine) and **remember.ninja** (the memory API) are external services. **deep.agent** is the shared **agentic core**. **DeepSignal** imports it and adds objective-first decision intelligence; **DeepFinance** is a *configuration* of DeepSignal; **Doggen** (buildme.live) imports it for its own domain; **DeepWater** (deepwater.live) — while *also* the research engine — imports it for its **configuration / onboarding chat**, to remember a user's preferences and what they're working on; **Nessie** (agentic Slack, the core's origin) re-implements its agent on it. All authenticate against **one SSO** — [Unlike Other Authenticator](https://authentication.unlikeotherai.com) — so they share the same principals, memory namespacing and data wall ([identity-and-data-separation.md](identity-and-data-separation.md)).
 
 ## Read next
 

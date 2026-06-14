@@ -50,4 +50,5 @@ await agent.approve({ proposalId, approver })                // green-light → 
 - **DeepSignal** (deepsignal.live) — objective-first decision intelligence; tools = its data sub-agents; surfaces = the app + web. Integration: `deepsignal.live/docs/deep-agent.md`.
 - **DeepFinance** (deepfinance.live) — a **configuration** of DeepSignal (finance tools / corpus / brand).
 - **Doggen** (buildme.live) — its own domain over the same agent / memory / SSO / gate.
+- **DeepWater** (deepwater.live) — *also* the research **engine** behind the family; its **configuration / onboarding chat** uses deep.agent to remember each user's preferences + what they're working on.
 - **Nessie** (agentic Slack) — the **origin** of this core; re-implements its agent on deep.agent (dogfooding the extraction).

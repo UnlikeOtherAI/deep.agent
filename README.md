@@ -1,6 +1,6 @@
 # deep.agent
 
-A **reusable, self-improving agent with server-side memory and shared-SSO data separation** — the agentic core every UnlikeOtherAI product imports instead of rebuilding. One agent runtime, one memory model, one trust/data-separation model, reused across **DeepSignal** (deepsignal.live), **DeepFinance** (deepfinance.live), **Doggen** (buildme.live), and future projects — all on the **same SSO**, [Unlike Other Authenticator](https://authentication.unlikeotherai.com).
+A **reusable, self-improving agent with server-side memory and shared-SSO data separation** — the agentic core every UnlikeOtherAI product imports instead of rebuilding. One agent runtime, one memory model, one trust/data-separation model, reused across **DeepSignal** (deepsignal.live), **DeepFinance** (deepfinance.live), **Doggen** (buildme.live), **DeepWater** (deepwater.live — its configuration/onboarding chat), **Nessie** (agentic Slack, the core's origin), and future projects — all on the **same SSO**, [Unlike Other Authenticator](https://authentication.unlikeotherai.com).
 
 > **Why it exists.** The self-improving agent + private memory + the public-vs-private data wall are the *same* hard things in every product; only the **domain** (tools, data, surfaces) differs. Build the agent **once**, import it everywhere; each product adds only its domain. *(History: this was briefly folded into DeepSignal; it was re-extracted the moment a second, non-DeepSignal consumer — Doggen — appeared. That was always the rule.)*
 
