@@ -1,0 +1,36 @@
+# deep.agent — Self-Improving Agents
+
+The agent gets measurably better with use — **per principal, per product** — from **outcomes**, not from more prompting. Two outcome-driven loops (adopted from [nessie](https://github.com/UnlikeOtherAI/nessie)), both built on the server-side memory ([memory.md](memory.md)). deep.agent is the shared home, so **every product that imports it self-improves the same way**.
+
+> Memory without reasoning + outcomes is a **lookup table, not experience**. remember.ninja stores *why* (provenance); nessie's model adds **structure + outcome tracking**, closing the loop: record *why* the agent did something, track *whether it worked*, and let that re-rank what it recalls and trusts next time. **This is the mechanism behind the moat.**
+
+## Loop 1 — Experience (reasoning + outcomes)
+
+- **Capture *why*, not just *what*:** alongside each decision, store structured reasoning — alternatives, criteria, constraints, **confidence**, actor. Multi-actor chains (user proposes → agent evaluates → approver confirms) are first-class.
+- **Outcome tracking:** each record carries `SUCCESSFUL / PARTIALLY / FAILED / SUPERSEDED` — the differentiator neither raw memory nor a lookup store has.
+- **Outcomes re-rank recall:** successful reasoning outranks pending/failed (outcome score feeds hybrid memory fusion).
+- **Decision-quality scoring:** `quality = SUCCESSFUL / (SUCCESSFUL + PARTIALLY + FAILED)` per actor → the agent learns *whose* reasoning to weight.
+- **Confidence calibration:** detect + correct miscalibration (claims 90%, succeeds 60%).
+- **Pattern extraction:** repeated successful structures → higher-order `PATTERN` records.
+- **Supersession chains:** `SUPERSEDES / DERIVED_FROM / CONTRADICTS / SUPPORTS`; when a constraint changes, decisions made under the old one flag for review.
+
+## Loop 2 — Skills (acquire / promote / evaluate / share / curate)
+
+- **Skills = reusable capabilities** the agent acquires, uses, shares, discovers.
+- **Promotion from procedural memory:** a procedure repeated **successfully** (high outcome score) is promoted into a reusable skill — literal self-improvement.
+- **Evaluation:** automatic eval + a health view; strengthen what works, retire what doesn't.
+- **Idle curator** (pattern from Hermes): a background curator runs on inactivity — auto-archives stale skills, consolidates duplicates, promotes useful ones. **Never deletes** (reversible); only touches agent-created skills.
+- **Safety:** skills are a security surface — **verification / scan + sandboxing + tool restrictions** before a skill is usable. Non-negotiable for a system that touches private context.
+
+## How it's wired
+
+- On the **server-side per-principal memory** (remember.ninja) — experience + skills are part of that memory, namespaced per product, and (for inputs from the user's world) fed **only** through the gate ([identity-and-data-separation.md](identity-and-data-separation.md)).
+- **Outcome-driven, not engagement-driven** — the make-or-break requirement: weight on whether it *mattered / was acted on*, not what was clicked.
+- **Per-principal + per-product**, with explicit scoping for any cross-tenant `PATTERN` / skill sharing (the privacy boundary).
+- **Compounds the moat:** more reasoning + outcomes + more promoted skills → an agent that is **made of time** and **private** — the two hardest things to replicate.
+
+## Open questions
+
+- Reasoning / outcome **schema** in remember.ninja (structured vs free-text); how outcomes are captured (explicit + implicit + realised impact).
+- Cross-product / cross-user **pattern & skill sharing** vs strict per-tenant isolation.
+- Skill **security / sandboxing** model; promotion **thresholds**; the **eval harness**.

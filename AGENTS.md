@@ -1,0 +1,31 @@
+# deep.agent — Agent Guide
+
+The reusable agentic core for UnlikeOtherAI products: one self-improving **agent** + server-side **memory** (remember.ninja) + shared-SSO **data separation** + **tool** orchestration. Imported, not forked.
+
+## Source of Truth
+
+- Brief: [docs/brief.md](docs/brief.md) — what / why / how, and the reusable-vs-product boundary.
+- Architecture: [docs/architecture.md](docs/architecture.md) — runtime, packages, the integration contract, stack.
+- Self-improving: [docs/self-improving.md](docs/self-improving.md) — the experience + skills loops.
+- Memory: [docs/memory.md](docs/memory.md) — remember.ninja, per-principal namespacing.
+- Identity & data separation: [docs/identity-and-data-separation.md](docs/identity-and-data-separation.md) — SSO principals + the gate + the classification wall.
+- Tools & orchestration: [docs/tools.md](docs/tools.md) — sub-agents as tools + governance (propose → approve → act).
+- Usage: [docs/usage.md](docs/usage.md) — import & integrate (DeepSignal, Doggen, Nessie).
+- Implementation blueprint: [docs/implementation.md](docs/implementation.md) — what we **port from Nessie** + **patterns from Hermes** (third-party, MIT).
+
+**External services:** SSO — **Unlike Other Authenticator** (`authentication.unlikeotherai.com`). Memory — the **remember.ninja API** (`UnlikeOtherAI/remember.ninja`, hosted; **not** the CLI).
+
+## Code Rules
+
+- **pnpm** monorepo, **TypeScript** (strict ESLint flat, `--max-warnings=0`), Node **>=22**, ESM. MCP via `@modelcontextprotocol/sdk`.
+- **Code ≤ 500 lines/file, docs ≤ 1000.** Split along cohesive seams.
+- **Reusable-first.** Nothing product-specific belongs here. The product's **domain** (its tools, data, objectives, surfaces) lives in the consuming product, supplied through the integration contract.
+- No premature abstraction, minimum complexity, no fallbacks unless required by functionality; diagnose root causes.
+
+## Verification
+
+- `pnpm lint` + `pnpm build` + tests (node:test) must pass before commit.
+
+## Commits
+
+- Small, focused commits; push promptly. End commit messages with the family Co-Authored-By trailer.

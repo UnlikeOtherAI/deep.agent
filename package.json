@@ -1,0 +1,10 @@
+{
+  "name": "deep.agent",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Reusable self-improving agent with server-side memory (remember.ninja) and shared-SSO data separation. Imported by DeepSignal, DeepFinance, Doggen and Nessie.",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=22" },
+  "packageManager": "pnpm@9.12.0"
+}
