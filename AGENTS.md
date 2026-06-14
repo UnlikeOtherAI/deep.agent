@@ -12,6 +12,7 @@ The reusable agentic core for UnlikeOtherAI products: one self-improving **agent
 - Tools & orchestration: [docs/tools.md](docs/tools.md) — sub-agents as tools + governance (propose → approve → act).
 - Usage: [docs/usage.md](docs/usage.md) — import & integrate (DeepSignal, Doggen, Nessie).
 - Implementation blueprint: [docs/implementation.md](docs/implementation.md) — what we **port from Nessie** + **patterns from Hermes** (third-party, MIT).
+- Model fusion: [docs/fusion.md](docs/fusion.md) — panel-of-models + judge for high-stakes single-shot quality (the OpenRouter Fusion concept), and when *not* to use it.
 
 **External services:** SSO — **Unlike Other Authenticator** (`authentication.unlikeotherai.com`). Memory — the **remember.ninja API** (`UnlikeOtherAI/remember.ninja`, hosted; **not** the CLI).
 
