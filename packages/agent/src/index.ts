@@ -1,3 +1,9 @@
+// Re-export `z` so a consumer can `import { z } from '@deep/agent'` and build
+// tool schemas against the SDK's exact zod copy — sidestepping the "two zod
+// brands" failure that forced consumers to `link:`-pin zod (docs/usage.md).
+// Explicit, so it wins over the `export *` re-exports below.
+export { z } from 'zod'
+
 export {
   createAgent,
   type Agent,
@@ -13,6 +19,7 @@ export {
   ToolRegistry,
   defineTool,
   type ToolDefinition,
+  type ToolSpec,
   type ToolContext,
   type ToolEffect,
   type ToolDispatchOutcome,

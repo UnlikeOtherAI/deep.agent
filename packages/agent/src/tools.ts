@@ -22,19 +22,56 @@ export type ToolContext = {
  * A product-supplied tool (docs/tools.md): a typed capability the orchestrator
  * can invoke. `input` is a Zod schema; `run` receives parsed, validated args.
  * Tools are data the product registers, not code changes in `@deep/agent`.
+ *
+ * This is the **public, erased element type**: `input` is `z.ZodTypeAny` and
+ * `run`'s `args` is `unknown`, so any tool — however its schema is narrowed — is
+ * assignable to `ToolDefinition` and a heterogeneous `ToolDefinition[]` /
+ * `readonly ToolDefinition[]` type-checks. Per-tool argument typing is recovered
+ * by {@link defineTool} (see below); the authoritative validation is the Zod
+ * `safeParse` at dispatch.
+ *
+ * Why erase: a schema-narrowed `ToolDefinition<ZodObject<…>>` is **not**
+ * assignable to `ToolDefinition` under `strict`/`strictFunctionTypes` — `input`
+ * is an invariant field position (a `ZodObject` value is not a `ZodTypeAny`
+ * value at the field level), so `tools: [toolA, toolB]` with per-tool schemas
+ * would force a cast. Keeping the array element erased removes that footgun.
  */
-export type ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> = {
+export type ToolDefinition = {
   name: string
   description: string
-  input: TInput
+  input: z.ZodTypeAny
   effect?: ToolEffect
-  run: (args: z.infer<TInput>, context: ToolContext) => Promise<string> | string
+  run: (args: unknown, context: ToolContext) => Promise<string> | string
 }
 
-/** Convenience constructor that preserves the input-schema generic. */
-export const defineTool = <TInput extends z.ZodTypeAny>(
-  tool: ToolDefinition<TInput>,
-): ToolDefinition<TInput> => tool
+/**
+ * Author-facing tool spec: `run`'s `args` is **strongly typed** as
+ * `z.infer<Schema>` for the narrowed `Schema` you pass, so `args.<field>` is
+ * fully typed inside `run`. {@link defineTool} returns the erased
+ * {@link ToolDefinition} so the result drops straight into a `tools: [...]`
+ * array alongside other tools with different schemas.
+ */
+export type ToolSpec<Schema extends z.ZodTypeAny> = {
+  name: string
+  description: string
+  input: Schema
+  effect?: ToolEffect
+  run: (args: z.infer<Schema>, context: ToolContext) => Promise<string> | string
+}
+
+/**
+ * Define a tool with a per-tool Zod schema. The callback's `args` is inferred
+ * from `def.input` (so `args.<field>` is typed), while the **declared return
+ * type is the erased {@link ToolDefinition}** — so `defineTool(a)` and
+ * `defineTool(b)` with different schemas are assignable to the same
+ * `ToolDefinition[]` element type with no cast at the call site. The widening
+ * from `ToolSpec<Schema>` to the erased element is sound because dispatch always
+ * validates with `input.safeParse` before invoking `run` (see
+ * {@link ToolRegistry.dispatch}).
+ */
+export const defineTool = <Schema extends z.ZodTypeAny>(
+  def: ToolSpec<Schema>,
+): ToolDefinition => def
 
 /**
  * Minimal Zod → JSON-schema-ish descriptor. The model only needs a name +
@@ -128,7 +165,7 @@ export class ToolRegistry {
         success: false,
       }
     }
-    const output = await tool.run(parsed.data as never, context)
+    const output = await tool.run(parsed.data, context)
     return { output, success: true }
   }
 }

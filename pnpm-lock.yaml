@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  zod: 3.25.76
+
 importers:
 
   .:
@@ -36,19 +39,19 @@ importers:
         specifier: workspace:*
         version: link:../memory
       zod:
-        specifier: ^3.24.1
+        specifier: 3.25.76
         version: 3.25.76
 
   packages/identity:
     dependencies:
       zod:
-        specifier: ^3.24.1
+        specifier: 3.25.76
         version: 3.25.76
 
   packages/memory:
     dependencies:
       zod:
-        specifier: ^3.24.1
+        specifier: 3.25.76
         version: 3.25.76
 
 packages:

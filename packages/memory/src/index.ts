@@ -1,3 +1,8 @@
+// Re-export `z` so consumers share this package's exact zod copy (one brand).
+// Schemas built with this `z` validate against the same runtime classes the
+// SDK uses; mixing a second zod install yields "two zod brands" failures.
+export { z } from 'zod'
+
 export {
   ClassificationSchema,
   ProvenanceSchema,

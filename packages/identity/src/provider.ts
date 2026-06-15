@@ -18,7 +18,7 @@ export interface IdentityProvider {
 export class StaticIdentityProvider implements IdentityProvider {
   constructor(private readonly principal: Principal) {}
 
-  resolve(): Promise<Principal> {
+  resolve(_input: { token: string }): Promise<Principal> {
     return Promise.resolve(this.principal)
   }
 }

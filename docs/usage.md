@@ -36,6 +36,41 @@ const result = await agent.run({
 // → { finalText, toolCalls, memoryWrites, recalled, iterations, exhaustedBudget, totalTokensUsed }
 ```
 
+## Tools & zod
+
+Define each tool with **`defineTool`** and import **`z` from `@deep/agent`** (not from your own `zod`):
+
+```ts
+import { createAgent, defineTool, z } from '@deep/agent'
+
+const addFunds = defineTool({
+  name: 'add_funds',
+  description: 'Add two amounts.',
+  effect: 'read',
+  input: z.object({ a: z.number(), b: z.number() }),
+  run: (args) => String(args.a + args.b),   // args.a / args.b are typed `number`
+})
+
+const greet = defineTool({
+  name: 'greet',
+  description: 'Greet a person.',
+  input: z.object({ name: z.string() }),
+  run: (args) => `Hello, ${args.name}.`,     // args.name is typed `string`
+})
+
+createAgent({ /* … */, tools: [addFunds, greet] })   // type-checks under strict, no cast
+```
+
+- **`defineTool` keeps `args` strongly typed** to that tool's schema inside `run`, yet returns the erased
+  `ToolDefinition` element type — so tools with **different** `z.object({…})` schemas drop into one
+  `tools: [...]` array with no cast (the old `ToolDefinition<ZodObject<…>>` was not assignable to
+  `ToolDefinition[]` under `strict`/`strictFunctionTypes`). Validation is the tool's own Zod `safeParse` at
+  dispatch, before `run` is called.
+- **Import `z` from `@deep/agent`** (re-exported from the SDK's own `zod`). Building schemas with a *second*
+  zod install yields the "two zod brands" failure (`instanceof` checks miss). The SDK pins one exact `zod`
+  across all packages and enforces it via a pnpm `overrides`, so a consumer that imports `z` from the SDK
+  shares the brand — no `link:`-pinning needed.
+
 ## Govern an action that commits the principal
 
 ```ts
