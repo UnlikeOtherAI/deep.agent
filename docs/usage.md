@@ -12,13 +12,16 @@ pnpm add @deep/agent          # private registry / workspace dependency
 
 ```ts
 import { createAgent } from '@deep/agent'
+import { RememberNinjaStore } from '@deep/memory'
+import { UoaIdentityProvider } from '@deep/identity'
 
 const agent = createAgent({
-  product: 'deepsignal',                              // memory namespace + scope
-  sso:    { issuer: 'https://authentication.unlikeotherai.com' },
-  memory: { url: process.env.REMEMBER_NINJA_URL, token: process.env.REMEMBER_NINJA_TOKEN },
-  gate:   { policy: redactionAndClassificationPolicy }, // the product's data-wall rules
-  tools:  [ fundingMonitor, commodityMonitor, regulationMonitor ],  // the product's domain
+  product:  'deepsignal',                             // memory namespace + scope
+  model:    myModelClient,                            // a ModelClient the product supplies (provider-neutral)
+  memory:   new RememberNinjaStore({ url: process.env.REMEMBER_NINJA_URL, token: process.env.REMEMBER_NINJA_TOKEN }),
+  identity: new UoaIdentityProvider({ issuer: 'https://authentication.unlikeotherai.com' }),
+  tools:    [ fundingMonitor, commodityMonitor, regulationMonitor ],  // the product's domain
+  gate:     { defaultClassification: 'TENANT' },      // optional data-wall hook (redaction/audit: TODO)
 })
 ```
 
@@ -26,11 +29,11 @@ const agent = createAgent({
 
 ```ts
 const result = await agent.run({
-  principal: { org, team, user, role },   // resolved from the shared SSO token
-  objective,                              // what this principal is trying to do
-  input,                                  // the trigger: a signal, a message, a task
+  principal,        // a Principal — or pass `token` to resolve it via the identity provider
+  objective,        // what this principal is trying to do
+  input,            // the trigger: a signal, a message, a task
 })
-// → { reasoning, options, actions, deliverables, memoryWrites, audit }
+// → { finalText, toolCalls, memoryWrites, recalled, iterations, exhaustedBudget, totalTokensUsed }
 ```
 
 ## Govern an action that commits the principal
@@ -44,6 +47,10 @@ await agent.approve({ proposalId, approver })                // green-light → 
 
 - **Supplies:** `product` id, `sso` config, `memory` credentials, a `gate` policy, its `tools` (domain), optional `objectives`.
 - **Gets:** the self-improving loop, per-principal memory, principal resolution + tenancy, gate + classification enforcement, tool orchestration + governance, the MCP surface.
+
+## Integration status — proven against Nessie
+
+The **first integration is proven**: **Nessie** consumes `@deep/agent` via a thin **ModelClient adapter** (Nessie's `InferenceService.run` → `@deep/agent`'s `ModelClient`), with `@deep/memory`'s `InMemoryStore` and `@deep/identity`'s `StaticIdentityProvider`. `tsc` build + `node --test` pass; **Nessie's `main` was never touched** (the work lives on the `deep-agent-integration` branch + a `@nessie/deep-agent-bridge` package; see `nessie/docs/deep-agent-integration.md`). The adapter pattern — *wrap your existing model layer as a `ModelClient`* — is how every consumer plugs in. Toward full loop replacement: live inference + usage ledger, `InMemoryStore` → `RememberNinjaStore`, `StaticIdentityProvider` → the SSO-backed provider, and the gate / propose→approve wiring.
 
 ## Consumers
 
