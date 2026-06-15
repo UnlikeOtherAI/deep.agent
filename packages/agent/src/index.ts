@@ -1,0 +1,70 @@
+export {
+  createAgent,
+  type Agent,
+  type CreateAgentConfig,
+  type GatePolicy,
+  type RunInput,
+  type RunResult,
+  type RunToolCall,
+  type RunMemoryWrite,
+} from './agent.js'
+
+export {
+  ToolRegistry,
+  defineTool,
+  type ToolDefinition,
+  type ToolContext,
+  type ToolEffect,
+  type ToolDispatchOutcome,
+} from './tools.js'
+
+export {
+  runAgenticLoop,
+  DEFAULT_BUDGET,
+  type BudgetLimits,
+  type BudgetExhaustionReason,
+  type LoopCallbacks,
+  type LoopResult,
+  type ExecuteToolFn,
+} from './agentic-loop.js'
+
+export type {
+  ModelClient,
+  InferenceRequest,
+  InferenceResult,
+  InvocationRecord,
+  InvocationUsage,
+  ProviderMessage,
+  ProviderToolCall,
+  ToolSchemaDescriptor,
+  NormalizedFinishReason,
+} from './model.js'
+
+export {
+  classifyError,
+  resolveRecovery,
+  createRetryBudget,
+  type FailoverReason,
+  type RecoveryStrategy,
+  type RetryBudget,
+} from './error-classification.js'
+
+export { ToolCircuitBreaker, CIRCUIT_BREAKER_THRESHOLD } from './circuit-breaker.js'
+
+export {
+  estimateTokens,
+  estimateMessagesTokens,
+  trimConversationToFit,
+} from './context-management.js'
+
+export {
+  summarizeToolInput,
+  truncate,
+  truncateToolResult,
+} from './tool-util.js'
+
+// Re-export the dependency packages so a product can import everything from
+// `@deep/agent` (the architecture's "single package re-exporting the modules"
+// starting point — split later when a consumer needs one independently).
+export * from '@deep/identity'
+export * from '@deep/memory'
