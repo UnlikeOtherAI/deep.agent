@@ -22,6 +22,17 @@ The agent gets measurably better with use — **per principal, per product** —
 - **Idle curator** (pattern from Hermes): a background curator runs on inactivity — auto-archives stale skills, consolidates duplicates, promotes useful ones. **Never deletes** (reversible); only touches agent-created skills.
 - **Safety:** skills are a security surface — **verification / scan + sandboxing + tool restrictions** before a skill is usable. Non-negotiable for a system that touches private context.
 
+## Evals — what "better" means
+
+The loop needs a scorecard, or "self-improving" optimises the wrong thing. For an agent that touches private context, **weight non-functional properties at least as heavily as task completion** — auditability, source traceability, correct gate behaviour, governance hygiene. A result that is "done" but not auditable is a failure. Track per task class:
+
+- **Completion vs acceptance** — finishing work the user *rejects* is negative progress; a falling acceptance rate **auto-tightens autonomy** (more checkpoints).
+- **Decision quality** — `SUCCESSFUL / (SUCCESSFUL + PARTIALLY + FAILED)` per actor/source (above), feeding recall weight.
+- **Calibration** — flag actors/sources that claim high confidence and deliver low outcomes.
+- **Drift** — long-horizon runs are periodically re-scored against their original objective by a *separate* evaluator; silent drift toward easier sub-goals is the main long-run failure.
+
+**Corrections are the promotion signal.** A *repeated* correction of the same kind on the same output class is the concrete trigger that proposes a new skill (Loop 2) — surfaced for approval, never auto-applied.
+
 ## How it's wired
 
 - On the **server-side per-principal memory** (remember.ninja) — experience + skills are part of that memory, namespaced per product, and (for inputs from the user's world) fed **only** through the gate ([identity-and-data-separation.md](identity-and-data-separation.md)).

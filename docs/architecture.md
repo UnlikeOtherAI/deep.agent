@@ -46,6 +46,16 @@ The product **supplies**: a `product` id (the memory namespace + scope), `sso` c
 | Identity | **Unlike Other Authenticator** — `authentication.unlikeotherai.com` (OIDC/SSO) |
 | Lint / test | eslint (`--max-warnings=0`) · 500-line/file · node:test |
 
+## Run lifecycle & reliability (the harness)
+
+deep.agent is the harness, so a **run** is a first-class, durable object — not a chat transcript.
+
+- **Durable run state.** A run is a state machine whose state (goal, scope, tools used, approvals, blockers, outcome) is **persisted server-side**. The context window is *not* state — it truncates, drifts and resets; the run record is the source of truth, so a run is resumable and hand-offable without context loss.
+- **Two phases, never merged: shape → dispatch.** First *shape* the task — clarify scope + acceptance criteria against memory; then *dispatch* — execute against the locked scope. Conflating clarification and execution in one turn is a known failure mode.
+- **The run is the unit of instrumentation.** Each run records intent parsed, tools called, permissions hit, approvals requested, **user corrections** (an interrupt / edit / denial / reopen is a *label*), completion and acceptance — this is what the experience loop ([self-improving.md](self-improving.md)) learns from.
+- **Producer ≠ certifier.** The agent that produces an artifact never signs off its own work: a separate reviewer pass — or `fuse()` ([fusion.md](fusion.md)) — checks it before it leaves, and the orchestrator **verifies against the artifact** rather than trusting a self-reported "done."
+- **Gates are code, not prompts.** A permission boundary the model must not cross is enforced by the runtime ([tools.md](tools.md)), not by an instruction. "Don't do X" is not a control; *not having the capability to do X* is.
+
 ## Open decisions
 
 - Package split granularity (one `@deep/agent` vs the five sub-packages).

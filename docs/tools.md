@@ -23,3 +23,13 @@ For an action that **commits the principal** (spends, sends, trades, files), the
 4. **Audit** — every approval and action is logged.
 
 Low-stakes actions skip approval; the product's **policy** decides what needs whom. This primitive is reusable: DeepSignal uses it for funding submissions and trades; any product uses it for anything that leaves the building.
+
+## Reliability & safety
+
+Governance is only as strong as the runtime behind it. The orchestrator + gate enforce:
+
+- **Classify every tool by effect** — `read` / `draft` / `write` / `commit`, each tagged with reversibility + cost. The orchestrator uses it to decide what needs approval; the approval drill-down shows the **blast radius** of what is being authorised.
+- **A structured judge, four outcomes.** Before a human is involved, the governance step runs a judge that can **allow / revise / block / escalate** — not a binary. *Revise* keeps the loop moving without risk; *escalate* routes to a human or higher-trust path. (For material decisions the judge can be a `fuse()` panel — [fusion.md](fusion.md).) Keep approvals **rare and meaningful** — over-prompting trains the approver to rubber-stamp.
+- **Scoped run credentials.** A run is issued a token **narrower than the principal's** — only the data sources and the specific job it declared. A run never inherits the full reach of the human who started it.
+- **Tool metadata is untrusted input.** A tool's name / description / schema can carry a prompt-injection payload; inspect and sanitise tool metadata before it reaches the orchestrator. (The gate guards data egress; this guards the tool surface.)
+- **A real kill switch spans layers.** Stopping a run must work at the **runtime** (halt the loop), **identity** (revoke the run token) and **tool** (refuse queued calls) layers — "tell the model to stop" is not a kill switch. Per-run revocation freezes queued actions and is audited.

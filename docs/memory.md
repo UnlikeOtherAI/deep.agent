@@ -19,6 +19,13 @@ The experience loop ([self-improving.md](self-improving.md)) writes outcomes bac
 
 Only **redacted, classified** content ever enters memory ([identity-and-data-separation.md](identity-and-data-separation.md)). Connector / email-derived content stays **RESTRICTED and per-user**; it can inform that user's own colleague but never becomes shared or cross-tenant memory.
 
+## Provenance, freshness & agent writes
+
+Memory that accumulates unchecked becomes **authoritative-sounding misinformation** — the failure mode that turns the lock-in into a liability. Two guards:
+
+- **Every item carries provenance + freshness.** Provenance = *observed-from-source / inferred-by-model / confirmed-by-user / imported*; freshness = written-at + last-verified → a **staleness** flag surfaced on recall, so the agent never treats an old inference as a current fact.
+- **Agent-written memory is the dangerous class.** An agent storing its own inference as a confirmed fact quietly corrupts future runs. Agent-initiated writes that create or modify a fact are **verified before they are trusted** (high-stakes ones gated like an action), and facts are **superseded, never silently overwritten** (`SUPERSEDES` / `CONTRADICTS`) — history is kept, and a changed constraint flags dependent conclusions for review.
+
 ## Contract (sketch)
 
 `read / write / search` by `{namespace, principal}`; every write carries `classification + provenance`; search returns ranked, outcome-weighted hits. The exact API is remember.ninja's; deep.agent's `@deep/memory` wraps it with the namespacing + classification rules above.

@@ -4,6 +4,8 @@
 
 The **agentic core** every UnlikeOtherAI product imports: a **self-improving agent** with **server-side memory** and the **shared-SSO data-separation** model. Built once; reused across DeepSignal, DeepFinance, Doggen (buildme.live), Nessie and future projects. It is the **generalised extraction of [Nessie](https://github.com/UnlikeOtherAI/nessie)'s production agent core** (plus patterns from the third-party Hermes agent) — see [implementation.md](implementation.md).
 
+> **The harness.** Plainly: deep.agent is the **harness** — the durable scaffold (memory, tools, permissions, evals, governance, the definition of *done*) that turns a **swappable** model into reliable, compounding work. The model is a commodity input the product picks and can change; the harness is the part that is hard to rebuild and that **compounds with use** — which is exactly why it is extracted and shared, not re-implemented per product.
+
 ## Problem
 
 Every product needs the *same* hard things — an agent that learns from **outcomes**, a private **memory** that compounds and locks in, and a rigorous **public-vs-private data wall** tied to the shared login. Rebuilding these per product is wasted effort and a security risk (each re-implementation is a new way to leak a user's data).
