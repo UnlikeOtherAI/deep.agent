@@ -1,8 +1,8 @@
 # deep.agent — Self-Improving Agents
 
-The agent gets measurably better with use — **per principal, per product** — from **outcomes**, not from more prompting. Two outcome-driven loops (adopted from [nessie](https://github.com/UnlikeOtherAI/nessie)), both built on the server-side memory ([memory.md](memory.md)). deep.agent is the shared home, so **every product that imports it self-improves the same way**.
+The agent gets measurably better with use — **per principal, per product** — from **outcomes**, not from more prompting. Two outcome-driven loops (adopted from [nessie](https://github.com/UnlikeOtherAI/nessie)), both built on the per-principal memory contract ([memory.md](memory.md)). deep.agent is the shared home, so **every product that imports it self-improves the same way**.
 
-> Memory without reasoning + outcomes is a **lookup table, not experience**. remember.ninja stores *why* (provenance); nessie's model adds **structure + outcome tracking**, closing the loop: record *why* the agent did something, track *whether it worked*, and let that re-rank what it recalls and trusts next time. **This is the mechanism behind the moat.**
+> Memory without reasoning + outcomes is a **lookup table, not experience**. The store records *why* (provenance); nessie's model adds **structure + outcome tracking**, closing the loop: record *why* the agent did something, track *whether it worked*, and let that re-rank what it recalls and trusts next time. **This is the mechanism behind the moat.**
 
 ## Loop 1 — Experience (reasoning + outcomes)
 
@@ -35,13 +35,13 @@ The loop needs a scorecard, or "self-improving" optimises the wrong thing. For a
 
 ## How it's wired
 
-- On the **server-side per-principal memory** (remember.ninja) — experience + skills are part of that memory, namespaced per product, and (for inputs from the user's world) fed **only** through the gate ([identity-and-data-separation.md](identity-and-data-separation.md)).
+- On the **per-principal memory store** — experience + skills are part of that memory, namespaced per product, and (for inputs from the user's world) fed **only** through the gate ([identity-and-data-separation.md](identity-and-data-separation.md)).
 - **Outcome-driven, not engagement-driven** — the make-or-break requirement: weight on whether it *mattered / was acted on*, not what was clicked.
 - **Per-principal + per-product**, with explicit scoping for any cross-tenant `PATTERN` / skill sharing (the privacy boundary).
 - **Compounds the moat:** more reasoning + outcomes + more promoted skills → an agent that is **made of time** and **private** — the two hardest things to replicate.
 
 ## Open questions
 
-- Reasoning / outcome **schema** in remember.ninja (structured vs free-text); how outcomes are captured (explicit + implicit + realised impact).
+- Reasoning / outcome **schema** in the memory store (structured vs free-text); how outcomes are captured (explicit + implicit + realised impact).
 - Cross-product / cross-user **pattern & skill sharing** vs strict per-tenant isolation.
 - Skill **security / sandboxing** model; promotion **thresholds**; the **eval harness**.

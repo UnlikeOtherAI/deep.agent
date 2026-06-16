@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { StaticIdentityProvider, type Principal } from '@deep/identity'
@@ -7,6 +10,7 @@ import { z } from 'zod'
 
 import { createAgent } from './agent.js'
 import { defineTool } from './tools.js'
+import { createUserAgent } from './user-agent.js'
 import type { InferenceRequest, InferenceResult, ModelClient } from './model.js'
 
 /** A static principal (no SSO round-trip in the test). */
@@ -78,6 +82,20 @@ class StubModel implements ModelClient {
   }
 }
 
+class FinalModel implements ModelClient {
+  run(_request: InferenceRequest): Promise<InferenceResult> {
+    return Promise.resolve({
+      outputText: 'Done.',
+      toolCalls: [],
+      finishReason: 'stop',
+      provider: 'stub',
+      model: 'stub-model',
+      requestId: 'req-final',
+      invocations: [invocation('inv-final')],
+    })
+  }
+}
+
 test('createAgent runs the loop, invokes the tool, writes + recalls memory', async () => {
   const memory = new InMemoryStore()
   const agent = createAgent({
@@ -118,12 +136,16 @@ test('createAgent runs the loop, invokes the tool, writes + recalls memory', asy
   assert.equal(write.provenance, 'observed-from-source')
 
   // The written memory is recallable via the store for the same principal.
-  const stored = await memory.read({ namespace: 'deeptest/team-1', id: write.id })
+  const stored = await memory.read({
+    namespace: 'deeptest/user-1',
+    principal: { organization: 'org-1', team: 'team-1', user: 'user-1' },
+    id: write.id,
+  })
   assert.ok(stored, 'written memory should be readable by id')
   assert.equal(stored?.content, write.content)
 
   const hits = await memory.search({
-    namespace: 'deeptest/team-1',
+    namespace: 'deeptest/user-1',
     principal: { organization: 'org-1', team: 'team-1', user: 'user-1' },
     query: 'echo hello world',
   })
@@ -148,4 +170,42 @@ test('memory is isolated to the principal scope', async () => {
     query: 'merger secret',
   })
   assert.equal(otherTeamHits.length, 0)
+})
+
+test('createUserAgent binds one user to local memory by default', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'deep-user-agent-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const agent = createUserAgent({
+    product: 'deeptest',
+    model: new FinalModel(),
+    principal,
+    localMemory: { path: join(dir, 'memory.json') },
+  })
+
+  const result = await agent.run({
+    objective: 'Remember user preference.',
+    input: 'Please note my briefing preference.',
+    remember: {
+      content: 'Analyst prefers concise decision briefs.',
+      classification: 'TENANT',
+      provenance: 'confirmed-by-user',
+    },
+  })
+
+  assert.equal(result.principal.user, 'user-1')
+  assert.equal(result.memoryWrites.length, 1)
+
+  const stored = await agent.memory.read({
+    namespace: 'deeptest/user-1',
+    principal: { organization: 'org-1', team: 'team-1', user: 'user-1' },
+    id: result.memoryWrites[0]!.id,
+  })
+  assert.equal(stored?.content, 'Analyst prefers concise decision briefs.')
+
+  const otherUserHits = await agent.memory.search({
+    namespace: 'deeptest/user-1',
+    principal: { organization: 'org-1', team: 'team-1', user: 'user-2' },
+    query: 'concise decision briefs',
+  })
+  assert.equal(otherUserHits.length, 0)
 })

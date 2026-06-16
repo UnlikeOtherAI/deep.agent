@@ -24,6 +24,8 @@ export type GatePolicy = {
   defaultClassification?: Classification
 }
 
+export type MemoryScope = 'user' | 'team' | 'organization'
+
 export type CreateAgentConfig = {
   /** Memory namespace + scope (docs/memory.md): `{product}/…`. */
   product?: string
@@ -43,6 +45,8 @@ export type CreateAgentConfig = {
   budget?: Partial<BudgetLimits>
   /** Optional system prompt prefix. */
   systemPrompt?: string
+  /** Namespace scope. Defaults to user so each agent remembers individually. */
+  memoryScope?: MemoryScope
 }
 
 /** A tool call as observed during a run (for the run result + audit). */
@@ -102,10 +106,26 @@ const resolvePrincipal = async (
   throw new Error('run() requires either a principal or an SSO token')
 }
 
-/** Memory namespace for a principal: `{product}/{team|user}` (docs/memory.md). */
-const namespaceFor = (product: string, principal: Principal): string => {
-  const scope = principal.team ?? principal.user
+/** Memory namespace for a principal: `{product}/{user|team|organization}`. */
+const namespaceFor = (
+  product: string,
+  principal: Principal,
+  memoryScope: MemoryScope,
+): string => {
+  const scope = scopeFor(principal, memoryScope)
   return `${product}/${scope}`
+}
+
+const scopeFor = (principal: Principal, memoryScope: MemoryScope): string => {
+  if (memoryScope === 'user') return principal.user
+  if (memoryScope === 'team') {
+    if (!principal.team) throw new Error('memoryScope "team" requires principal.team')
+    return principal.team
+  }
+  if (!principal.organization) {
+    throw new Error('memoryScope "organization" requires principal.organization')
+  }
+  return principal.organization
 }
 
 const memoryPrincipal = (
@@ -128,10 +148,11 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
     config.gate?.defaultClassification ?? 'TENANT'
 
   const product = config.product ?? 'deep'
+  const memoryScope = config.memoryScope ?? 'user'
 
   const run = async (input: RunInput): Promise<RunResult> => {
     const principal = await resolvePrincipal(config.identity, input)
-    const namespace = namespaceFor(product, principal)
+    const namespace = namespaceFor(product, principal, memoryScope)
 
     // Recall: surface this principal's relevant prior memory before reasoning.
     const recalledHits: MemorySearchHit[] = await config.memory.search({

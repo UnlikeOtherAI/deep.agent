@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The **agentic core** every UnlikeOtherAI product imports: a **self-improving agent** with **server-side memory** and the **shared-SSO data-separation** model. Built once; reused across DeepSignal, DeepFinance, Doggen (buildme.live), Nessie and future projects. It is the **generalised extraction of [Nessie](https://github.com/UnlikeOtherAI/nessie)'s production agent core** (plus patterns from the third-party Hermes agent) — see [implementation.md](implementation.md).
+The **agentic core** every UnlikeOtherAI product imports: a **self-improving agent** with **per-user memory** and the **shared-SSO data-separation** model. Built once; reused across DeepSignal, DeepFinance, Doggen (buildme.live), Nessie and future projects. It is the **generalised extraction of [Nessie](https://github.com/UnlikeOtherAI/nessie)'s production agent core** (plus patterns from the third-party Hermes agent) — see [implementation.md](implementation.md).
 
 > **The harness.** Plainly: deep.agent is the **harness** — the durable scaffold (memory, tools, permissions, evals, governance, the definition of *done*) that turns a **swappable** model into reliable, compounding work. The model is a commodity input the product picks and can change; the harness is the part that is hard to rebuild and that **compounds with use** — which is exactly why it is extracted and shared, not re-implemented per product.
 
@@ -12,14 +12,14 @@ Every product needs the *same* hard things — an agent that learns from **outco
 
 ## Solution
 
-One library, `@deep/agent`, that provides the agent runtime + memory + identity/gate/classification + tool orchestration. A product calls `createAgent(config)`, supplies its **domain** (tools, corpora, objectives, surfaces), and gets everything else for free. See [usage.md](usage.md).
+One library, `@deep/agent`, that provides the agent runtime + memory + identity/gate/classification + tool orchestration. A product calls `createUserAgent(config)` for a user-bound local-memory agent, or `createAgent(config)` for the lower-level SSO-token flow, supplies its **domain** (tools, corpora, objectives, surfaces), and gets everything else for free. See [usage.md](usage.md).
 
 ## Reusable (here) vs product (there)
 
 | In **deep.agent** (reusable) | In the **product** |
 |------------------------------|--------------------|
 | the self-improving agent (experience + skills loops) | the domain objectives & what "good" means |
-| server-side memory (remember.ninja), per-principal | which memories matter (config) |
+| per-user memory (`LocalMemoryStore` now, remember.ninja later) | which memories matter (config) |
 | SSO principals + the redaction gate + the classification wall | product surfaces (app / web), branding |
 | tool / sub-agent orchestration + governance (propose → approve → act) | the specific tools / sub-agents + their data |
 
@@ -35,4 +35,4 @@ Architecture → [architecture.md](architecture.md) · Self-improving → [self-
 
 ## Stack
 
-pnpm · TypeScript (strict) · Node ≥22 · ESM · `@modelcontextprotocol/sdk` (MCP). Memory via the **remember.ninja** API. Mirrors the family stack.
+pnpm · TypeScript (strict) · Node ≥22 · ESM · `@modelcontextprotocol/sdk` (MCP). Memory via `LocalMemoryStore` now, with **remember.ninja** as the hosted adapter later. Mirrors the family stack.

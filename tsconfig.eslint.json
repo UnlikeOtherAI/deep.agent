@@ -4,7 +4,12 @@
     "allowJs": true,
     "checkJs": false,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@deep/agent": ["packages/agent/src/index.ts"],
+      "@deep/identity": ["packages/identity/src/index.ts"],
+      "@deep/memory": ["packages/memory/src/index.ts"]
+    }
   },
   "include": [
     "packages/*/src/**/*.ts",

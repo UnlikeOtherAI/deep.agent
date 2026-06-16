@@ -1,10 +1,10 @@
 # deep.agent — Memory
 
-Server-side, per-principal memory via the **remember.ninja** API (the hosted service — **not** the CLI). This is the **lock-in**: the model of the user / org lives on our servers, namespaced per **product × principal**, fed only through the gate.
+Per-principal memory behind the `MemoryStore` contract. For now, products use `LocalMemoryStore`: a local JSON-backed store with the same namespace, principal, classification and provenance rules. The **remember.ninja** API adapter remains the intended hosted backend later, but it is not required for current product builds.
 
 ## Namespacing
 
-Memory is keyed `{product}/{org|team|user}`. So DeepSignal's memory of a user and Doggen's memory of the *same* user are **isolated by default** — a user present in multiple products does not bleed context between them; cross-product sharing is never automatic.
+Memory is keyed `{product}/{user}` by default. A product may explicitly opt into team or organization scope, but `createUserAgent(...)` always binds to one user. So DeepSignal's memory of a user and Doggen's memory of the *same* user are **isolated by default** — a user present in multiple products does not bleed context between them; cross-product sharing is never automatic.
 
 ## What it holds (grounded vs personal split)
 
@@ -28,4 +28,4 @@ Memory that accumulates unchecked becomes **authoritative-sounding misinformatio
 
 ## Contract (sketch)
 
-`read / write / search` by `{namespace, principal}`; every write carries `classification + provenance`; search returns ranked, outcome-weighted hits. The exact API is remember.ninja's; deep.agent's `@deep/memory` wraps it with the namespacing + classification rules above.
+`read / write / search` by `{namespace, principal}`; every write carries `classification + provenance`; search returns ranked, outcome-weighted hits. `LocalMemoryStore` implements this contract today; `RememberNinjaStore` will use the same contract once the hosted endpoints are wired.

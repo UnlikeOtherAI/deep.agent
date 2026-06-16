@@ -11,17 +11,33 @@ pnpm add @deep/agent          # private registry / workspace dependency
 ## Create an agent
 
 ```ts
-import { createAgent } from '@deep/agent'
-import { RememberNinjaStore } from '@deep/memory'
+import { createUserAgent } from '@deep/agent'
+
+const agent = createUserAgent({
+  product: 'deepsignal',                             // memory namespace + scope
+  model:   myModelClient,                            // a ModelClient the product supplies (provider-neutral)
+  principal,                                        // the one user this agent works for
+  tools:   [fundingMonitor, commodityMonitor, regulationMonitor],
+  gate:    { defaultClassification: 'TENANT' },
+})
+```
+
+By default, `createUserAgent` stores local memory at `.deep-agent/{product}/{user}/memory.json`; pass `localMemory.path` to override it.
+
+For lower-level SSO-token flows, use `createAgent` directly:
+
+```ts
+import { createAgent, LocalMemoryStore } from '@deep/agent'
 import { UoaIdentityProvider } from '@deep/identity'
 
 const agent = createAgent({
   product:  'deepsignal',                             // memory namespace + scope
   model:    myModelClient,                            // a ModelClient the product supplies (provider-neutral)
-  memory:   new RememberNinjaStore({ url: process.env.REMEMBER_NINJA_URL, token: process.env.REMEMBER_NINJA_TOKEN }),
+  memory:   new LocalMemoryStore({ path: '.deep-agent/deepsignal-memory.json' }),
   identity: new UoaIdentityProvider({ issuer: 'https://authentication.unlikeotherai.com' }),
   tools:    [ fundingMonitor, commodityMonitor, regulationMonitor ],  // the product's domain
   gate:     { defaultClassification: 'TENANT' },      // optional data-wall hook (redaction/audit: TODO)
+  memoryScope: 'user',                                // default; team/org must be explicit
 })
 ```
 
@@ -29,12 +45,13 @@ const agent = createAgent({
 
 ```ts
 const result = await agent.run({
-  principal,        // a Principal — or pass `token` to resolve it via the identity provider
   objective,        // what this principal is trying to do
   input,            // the trigger: a signal, a message, a task
 })
 // → { finalText, toolCalls, memoryWrites, recalled, iterations, exhaustedBudget, totalTokensUsed }
 ```
+
+`createUserAgent` pins the principal, so callers cannot accidentally run the same agent as another user. With `createAgent`, pass either `principal` or `token`.
 
 ## Tools & zod
 
@@ -80,12 +97,12 @@ await agent.approve({ proposalId, approver })                // green-light → 
 
 ## What each product supplies vs gets
 
-- **Supplies:** `product` id, `sso` config, `memory` credentials, a `gate` policy, its `tools` (domain), optional `objectives`.
+- **Supplies:** `product` id, user principal or SSO config, local memory path or another `MemoryStore`, a `gate` policy, its `tools` (domain), optional `objectives`.
 - **Gets:** the self-improving loop, per-principal memory, principal resolution + tenancy, gate + classification enforcement, tool orchestration + governance, the MCP surface.
 
 ## Integration status — proven against Nessie
 
-The **first integration is proven**: **Nessie** consumes `@deep/agent` via a thin **ModelClient adapter** (Nessie's `InferenceService.run` → `@deep/agent`'s `ModelClient`), with `@deep/memory`'s `InMemoryStore` and `@deep/identity`'s `StaticIdentityProvider`. `tsc` build + `node --test` pass; **Nessie's `main` was never touched** (the work lives on the `deep-agent-integration` branch + a `@nessie/deep-agent-bridge` package; see `nessie/docs/deep-agent-integration.md`). The adapter pattern — *wrap your existing model layer as a `ModelClient`* — is how every consumer plugs in. Toward full loop replacement: live inference + usage ledger, `InMemoryStore` → `RememberNinjaStore`, `StaticIdentityProvider` → the SSO-backed provider, and the gate / propose→approve wiring.
+The **first integration is proven**: **Nessie** consumes `@deep/agent` via a thin **ModelClient adapter** (Nessie's `InferenceService.run` → `@deep/agent`'s `ModelClient`), with `@deep/memory`'s `InMemoryStore` and `@deep/identity`'s `StaticIdentityProvider`. `tsc` build + `node --test` pass; **Nessie's `main` was never touched** (the work lives on the `deep-agent-integration` branch + a `@nessie/deep-agent-bridge` package; see `nessie/docs/deep-agent-integration.md`). The adapter pattern — *wrap your existing model layer as a `ModelClient`* — is how every consumer plugs in. Toward full loop replacement: live inference + usage ledger, `InMemoryStore` → `LocalMemoryStore` now, `RememberNinjaStore` later, `StaticIdentityProvider` → the SSO-backed provider, and the gate / propose→approve wiring.
 
 ## Consumers
 

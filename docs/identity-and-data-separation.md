@@ -15,7 +15,7 @@ Because the SSO is shared, deep.agent hands every product the **same** principal
 ## The two AIs (the gate)
 
 - **On-device = the gate.** A local redaction / trust-gate + **audit** decides what may leave a user's private world (email / Slack / docs / calendar), redacts before transmit, and logs every passage. It is **not** the memory.
-- **Server-side = the agent + memory.** These live on our servers (remember.ninja) — the lock-in — fed **only** through the gate.
+- **Agent + memory = the reusable core.** Memory is local JSON for current builds and remains fed **only** through the gate; the hosted remember.ninja backend is the later swappable store.
 
 ## The classification wall (identical across products)
 

@@ -1,12 +1,15 @@
 import {
+  MemoryReadSchema,
   MemoryQuerySchema,
   MemoryWriteSchema,
+  type MemoryRead,
   type MemoryQuery,
   type MemoryRecord,
   type MemorySearchHit,
   type MemoryStore,
   type MemoryWrite,
 } from './store.js'
+import { samePrincipal } from './recall.js'
 
 /**
  * Configuration for the remember.ninja HTTP adapter (docs/memory.md — the hosted
@@ -129,14 +132,21 @@ export class RememberNinjaStore implements MemoryStore {
     return toRecord(wire)
   }
 
-  async read(input: { namespace: string; id: string }): Promise<MemoryRecord | null> {
+  async read(input: MemoryRead): Promise<MemoryRecord | null> {
     this.ensureEnabled()
+    const parsed = MemoryReadSchema.parse(input)
+    const params = new URLSearchParams({
+      namespace: parsed.namespace,
+      principal: JSON.stringify(parsed.principal),
+    })
     // TODO(remember.ninja): confirm the real read endpoint shape.
     const wire = await this.request<RememberNinjaRecordWire | null>(
-      `/v1/memories/${encodeURIComponent(input.id)}?namespace=${encodeURIComponent(input.namespace)}`,
+      `/v1/memories/${encodeURIComponent(parsed.id)}?${params.toString()}`,
       { method: 'GET' },
     )
-    return wire ? toRecord(wire) : null
+    if (!wire) return null
+    const record = toRecord(wire)
+    return samePrincipal(record.principal, parsed.principal) ? record : null
   }
 
   async search(query: MemoryQuery): Promise<MemorySearchHit[]> {

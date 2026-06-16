@@ -9,11 +9,19 @@ export {
   type Agent,
   type CreateAgentConfig,
   type GatePolicy,
+  type MemoryScope,
   type RunInput,
   type RunResult,
   type RunToolCall,
   type RunMemoryWrite,
 } from './agent.js'
+
+export {
+  createUserAgent,
+  type UserAgent,
+  type CreateUserAgentConfig,
+  type UserRunInput,
+} from './user-agent.js'
 
 export {
   ToolRegistry,

@@ -14,11 +14,14 @@ export {
 
 export {
   MemoryPrincipalSchema,
+  MemoryReadSchema,
+  MemoryRecordSchema,
   MemoryWriteSchema,
   MemoryQuerySchema,
   FreshnessSchema,
   type MemoryStore,
   type MemoryPrincipal,
+  type MemoryRead,
   type MemoryWrite,
   type MemoryRecord,
   type MemoryQuery,
@@ -27,6 +30,12 @@ export {
 } from './store.js'
 
 export { InMemoryStore } from './in-memory-store.js'
+
+export {
+  LocalMemoryStore,
+  DEFAULT_LOCAL_MEMORY_PATH,
+  type LocalMemoryStoreConfig,
+} from './local-memory-store.js'
 
 export {
   RememberNinjaStore,

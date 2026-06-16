@@ -3,8 +3,6 @@ import { z } from 'zod'
 import {
   ClassificationSchema,
   ProvenanceSchema,
-  type Classification,
-  type Provenance,
 } from './classification.js'
 
 /**
@@ -40,17 +38,26 @@ export const MemoryWriteSchema = z.object({
 export type MemoryWrite = z.infer<typeof MemoryWriteSchema>
 
 /** A stored, retrievable memory record. */
-export type MemoryRecord = {
-  id: string
-  namespace: string
-  principal: MemoryPrincipal
-  content: string
-  classification: Classification
-  provenance: Provenance
-  freshness: Freshness
-  importance: number
-  metadata: Record<string, unknown>
-}
+export const MemoryRecordSchema = z.object({
+  id: z.string().min(1),
+  namespace: z.string().min(1),
+  principal: MemoryPrincipalSchema,
+  content: z.string().min(1),
+  classification: ClassificationSchema,
+  provenance: ProvenanceSchema,
+  freshness: FreshnessSchema,
+  importance: z.number().min(0).max(1),
+  metadata: z.record(z.string(), z.unknown()).default({}),
+})
+export type MemoryRecord = z.infer<typeof MemoryRecordSchema>
+
+/** A read request. Reads are always scoped by namespace + principal. */
+export const MemoryReadSchema = z.object({
+  namespace: z.string().min(1),
+  principal: MemoryPrincipalSchema,
+  id: z.string().min(1),
+})
+export type MemoryRead = z.infer<typeof MemoryReadSchema>
 
 /** A search query, scoped by namespace + principal and allowed classifications. */
 export const MemoryQuerySchema = z.object({
@@ -74,14 +81,14 @@ export type MemorySearchHit = {
 
 /**
  * The deep.agent memory contract (docs/memory.md): `read` / `write` / `search`
- * by `{namespace, principal}`. The concrete backing is remember.ninja's API; the
- * `@deep/memory` package wraps it with the namespacing + classification rules.
+ * by `{namespace, principal}`. Stores may be local JSON today or hosted later,
+ * but they must preserve namespacing, classification and provenance rules.
  */
 export interface MemoryStore {
   /** Persist a classified, provenanced memory. Returns the stored record. */
   write(write: MemoryWrite): Promise<MemoryRecord>
-  /** Fetch a single memory by id within a namespace, or null. */
-  read(input: { namespace: string; id: string }): Promise<MemoryRecord | null>
+  /** Fetch a single memory by id within a namespace and principal, or null. */
+  read(input: MemoryRead): Promise<MemoryRecord | null>
   /** Ranked, classification-scoped recall. */
   search(query: MemoryQuery): Promise<MemorySearchHit[]>
 }

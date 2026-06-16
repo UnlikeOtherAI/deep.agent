@@ -13,7 +13,7 @@
 | **Circuit breaker** | `worker/src/run/circuit-breaker.ts` | per-tool failure trip + auto-reset. |
 | **Tool dispatch** | `worker/src/run/tool-dispatch.ts` | one interface over MCP / HTTP — **extend with direct fn-calls** (don't make MCP the only path). |
 | **Tool policy** | `worker/src/run/tool-policy.ts` | deny-overrides authz + subtask-spawn guard. |
-| **Memory pipeline** | `packages/memory/*` | `captureThought` (embed + dedup) → `extractReasoning` → `consolidateRunMemories` (episodic→semantic) → `searchThoughts` (pgvector + scope/visibility) → `recordRecallSignal` / `recordOutcome`. Keep the pipeline; **back it with remember.ninja** as the store. |
+| **Memory pipeline** | `packages/memory/*` | `captureThought` (embed + dedup) → `extractReasoning` → `consolidateRunMemories` (episodic→semantic) → `searchThoughts` (pgvector + scope/visibility) → `recordRecallSignal` / `recordOutcome`. Keep the pipeline; back it with `LocalMemoryStore` now and remember.ninja later. |
 | **Memory schema** | `packages/schemas/src/memory.ts` | episodic / semantic / procedural · intent / reason / constraint / preference / fact · visibility private→org → maps onto our classification wall. |
 | **Access / governance schemas** | `packages/schemas/{access-context,governance,ledger}.ts` | actor + tenant + action + approval-proof; RBAC (scope / action / effect / conditions, deny-overrides); cost attribution + invocation ledger. Map tenant → our org/team/user principals. |
 | **Approval gate** | `api/src/services/approvals.ts` | proposal → approval with expiry + continuation token = our propose → approve → act. |
@@ -38,7 +38,7 @@
 
 ## Design fresh (neither has it the way we need)
 
-- **remember.ninja-backed memory** — Nessie uses Postgres + pgvector directly; we keep its pipeline but store via the **remember.ninja** API ([memory.md](memory.md)).
+- **MemoryStore-backed memory** — Nessie uses Postgres + pgvector directly; we keep the contract portable, store locally now, and swap to the **remember.ninja** API adapter later ([memory.md](memory.md)).
 - **Shared-SSO principal binding** — **Unlike Other Authenticator**; products don't bring their own identity ([identity-and-data-separation.md](identity-and-data-separation.md)).
 - **The classification wall as a first-class gate** — PUBLIC / LICENSED / TENANT / RESTRICTED + one-way membrane + taint (harden Nessie's visibility / sensitivity tiers to the MNPI-grade wall).
 
@@ -48,4 +48,4 @@ REST channel / thread / workflow routes, the Admin UI, Slack / Discord connector
 
 ## Stack
 
-TypeScript · Node ≥22 · ESM · pnpm · `@modelcontextprotocol/sdk` · **remember.ninja** (memory) · the shared SSO. Convergent with Nessie's stack (minus the chat product).
+TypeScript · Node ≥22 · ESM · pnpm · `@modelcontextprotocol/sdk` · local memory now / **remember.ninja** later · the shared SSO. Convergent with Nessie's stack (minus the chat product).

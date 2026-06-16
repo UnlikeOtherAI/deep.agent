@@ -1,23 +1,24 @@
 # deep.agent — Architecture
 
-Companion to [brief.md](brief.md). `@deep/agent` is a TypeScript library: a product calls `createAgent(config)` to get an agent bound to that product's namespace, principals, gate policy and tools, then drives it via `agent.run(...)` / `agent.propose(...)` or the MCP surface.
+Companion to [brief.md](brief.md). `@deep/agent` is a TypeScript library: a product calls `createUserAgent(config)` for a user-bound local-memory agent, or `createAgent(config)` for lower-level SSO-token flows, then drives it via `agent.run(...)` / `agent.propose(...)` or the MCP surface.
 
 ## Overview
 
 ```
  product (DeepSignal / DeepFinance / Doggen / …)
-   │  createAgent({ product, sso, memory, gate, tools })
+   │  createUserAgent({ product, principal, localMemory, gate, tools })
    ▼
  ┌─────────────────────── @deep/agent ───────────────────────┐
  │ orchestrator  (reason → plan → act; one orchestrator,     │
  │               a toolbox — not a swarm)                     │
- │   ├─ memory          remember.ninja, per-principal        │
+ │   ├─ memory          local now, remember.ninja later,     │
+ │   │                 per-principal                         │
  │   ├─ identity        SSO principals (org / team / user)   │
  │   ├─ gate + class.   redact · audit · PUBLIC…RESTRICTED    │
  │   ├─ tools           sub-agents / MCP  ← product-supplied  │
  │   └─ self-improving  experience + skills (outcome-driven)  │
  └───────────────────────────────────────────────────────────┘
-     │ remember.ninja API          │ authentication.unlikeotherai.com (SSO)
+     │ local MemoryStore now       │ authentication.unlikeotherai.com (SSO)
 ```
 
 ## Packages (this repo)
@@ -25,7 +26,7 @@ Companion to [brief.md](brief.md). `@deep/agent` is a TypeScript library: a prod
 | Package | Role |
 |---------|------|
 | `@deep/agent` | the runtime — `createAgent` / `run` / `propose` / `approve`, the orchestrator + the self-improving loop |
-| `@deep/memory` | the **remember.ninja** client — per-principal namespacing, grounded-vs-personal split, embeddings recall |
+| `@deep/memory` | memory stores — local JSON now, **remember.ninja** adapter later; per-principal namespacing, grounded-vs-personal split, recall |
 | `@deep/identity` | the **SSO** client (Unlike Other Authenticator) → principals (org / team / user, role per team) |
 | `@deep/gate` | the local redaction **trust-gate** + audit and the **classification** model (the data wall) |
 | `@deep/tools` | tool / sub-agent orchestration + the **propose → approve → act** governance primitive |
@@ -34,7 +35,7 @@ Start as a single package `@deep/agent` re-exporting the modules; split out `@de
 
 ## The integration contract
 
-The product **supplies**: a `product` id (the memory namespace + scope), `sso` config, `memory` credentials, a `gate` policy (redaction + classification rules), a set of `tools` (its domain), and optionally domain `objectives`. deep.agent **owns**: the reasoning loop, memory I/O, principal resolution from the SSO token, redaction + classification enforcement, tool orchestration + governance, and the MCP surface. Nothing product-specific lives in deep.agent — the boundary is the config object ([usage.md](usage.md)).
+The product **supplies**: a `product` id (the memory namespace + scope), a user principal or `sso` config, a local memory path or another `MemoryStore`, a `gate` policy (redaction + classification rules), a set of `tools` (its domain), and optionally domain `objectives`. deep.agent **owns**: the reasoning loop, memory I/O, principal resolution from the SSO token, redaction + classification enforcement, tool orchestration + governance, and the MCP surface. Nothing product-specific lives in deep.agent — the boundary is the config object ([usage.md](usage.md)).
 
 ## Tech stack
 
@@ -42,7 +43,7 @@ The product **supplies**: a `product` id (the memory namespace + scope), `sso` c
 |-------|--------|
 | Language / runtime | TypeScript (strict), Node ≥22, ESM |
 | Agent / tools | `@modelcontextprotocol/sdk` (MCP), structured-output schemas (Zod) |
-| Memory | the **remember.ninja** API (hosted; not the CLI) |
+| Memory | `LocalMemoryStore` JSON backend now; **remember.ninja** API adapter later |
 | Identity | **Unlike Other Authenticator** — `authentication.unlikeotherai.com` (OIDC/SSO) |
 | Lint / test | eslint (`--max-warnings=0`) · 500-line/file · node:test |
 

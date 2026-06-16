@@ -1,20 +1,20 @@
 # deep.agent — Agent Guide
 
-The reusable agentic core for UnlikeOtherAI products: one self-improving **agent** + server-side **memory** (remember.ninja) + shared-SSO **data separation** + **tool** orchestration. Imported, not forked.
+The reusable agentic core for UnlikeOtherAI products: one self-improving **agent** + per-user **memory** (`LocalMemoryStore` now, remember.ninja later) + shared-SSO **data separation** + **tool** orchestration. Imported, not forked.
 
 ## Source of Truth
 
 - Brief: [docs/brief.md](docs/brief.md) — what / why / how, and the reusable-vs-product boundary.
 - Architecture: [docs/architecture.md](docs/architecture.md) — runtime, packages, the integration contract, stack.
 - Self-improving: [docs/self-improving.md](docs/self-improving.md) — the experience + skills loops.
-- Memory: [docs/memory.md](docs/memory.md) — remember.ninja, per-principal namespacing.
+- Memory: [docs/memory.md](docs/memory.md) — local memory now, remember.ninja later, per-principal namespacing.
 - Identity & data separation: [docs/identity-and-data-separation.md](docs/identity-and-data-separation.md) — SSO principals + the gate + the classification wall.
 - Tools & orchestration: [docs/tools.md](docs/tools.md) — sub-agents as tools + governance (propose → approve → act).
 - Usage: [docs/usage.md](docs/usage.md) — import & integrate (DeepSignal, Doggen, Nessie).
 - Implementation blueprint: [docs/implementation.md](docs/implementation.md) — what we **port from Nessie** + **patterns from Hermes** (third-party, MIT).
 - Model fusion: [docs/fusion.md](docs/fusion.md) — panel-of-models + judge for high-stakes single-shot quality (the OpenRouter Fusion concept), and when *not* to use it.
 
-**External services:** SSO — **Unlike Other Authenticator** (`authentication.unlikeotherai.com`). Memory — the **remember.ninja API** (`UnlikeOtherAI/remember.ninja`, hosted; **not** the CLI).
+**External services:** SSO — **Unlike Other Authenticator** (`authentication.unlikeotherai.com`). Memory — local JSON for now; the **remember.ninja API** (`UnlikeOtherAI/remember.ninja`, hosted; **not** the CLI) is the later adapter.
 
 ## Code Rules
 

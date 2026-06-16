@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { mostRestrictive, isAtLeastAsRestrictive } from './classification.js'
 import { InMemoryStore } from './in-memory-store.js'
+import { LocalMemoryStore } from './local-memory-store.js'
 import { RememberNinjaStore, RememberNinjaNotWiredError } from './remember-ninja-store.js'
 
 test('taint propagation picks the most restrictive classification', () => {
@@ -43,6 +47,45 @@ test('InMemoryStore scopes reads by allowed classifications', async () => {
     allowedClassifications: ['PUBLIC', 'TENANT', 'RESTRICTED'],
   })
   assert.equal(allowed.length, 1)
+})
+
+test('LocalMemoryStore persists records and scopes reads to the user principal', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'deep-memory-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const path = join(dir, 'memory.json')
+  const principal = { organization: 'o', team: 't', user: 'u' }
+  const otherPrincipal = { organization: 'o', team: 't', user: 'other' }
+  const store = new LocalMemoryStore({
+    path,
+    now: () => new Date('2026-01-01T00:00:00Z'),
+  })
+
+  const record = await store.write({
+    namespace: 'p/u',
+    principal,
+    content: 'user prefers concise weekly decisions',
+    classification: 'TENANT',
+    provenance: 'confirmed-by-user',
+    importance: 0.9,
+  })
+
+  const reopened = new LocalMemoryStore({ path })
+  const read = await reopened.read({ namespace: 'p/u', principal, id: record.id })
+  assert.equal(read?.content, 'user prefers concise weekly decisions')
+
+  const blocked = await reopened.read({
+    namespace: 'p/u',
+    principal: otherPrincipal,
+    id: record.id,
+  })
+  assert.equal(blocked, null)
+
+  const hits = await reopened.search({
+    namespace: 'p/u',
+    principal,
+    query: 'concise decisions',
+  })
+  assert.equal(hits[0]?.record.id, record.id)
 })
 
 test('RememberNinjaStore fails fast until enabled', async () => {
