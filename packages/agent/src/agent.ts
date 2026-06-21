@@ -14,9 +14,10 @@ import {
   type BudgetLimits,
   type LoopCallbacks,
 } from './agentic-loop.js'
+import { assemble } from './prompt-assembly.js'
 import { summarizeToolInput, truncateToolResult } from './tool-util.js'
 import { ToolRegistry, type ToolContext, type ToolDefinition } from './tools.js'
-import type { ModelClient, ProviderMessage } from './model.js'
+import type { ModelClient } from './model.js'
 
 /** Optional gate hook (docs/tools.md / identity-and-data-separation.md). */
 export type GatePolicy = {
@@ -142,22 +143,15 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
     })
     const recalled = recalledHits.map((hit) => hit.record)
 
-    const messages: ProviderMessage[] = []
-    const systemParts: string[] = []
-    if (config.systemPrompt) systemParts.push(config.systemPrompt)
-    if (input.objective) systemParts.push(`Objective: ${input.objective}`)
-    if (recalled.length > 0) {
-      systemParts.push(
-        'Relevant memory (provenance in brackets — do not treat an inference as a confirmed fact):\n' +
-          recalled
-            .map((record) => `- (${record.provenance}) ${record.content}`)
-            .join('\n'),
-      )
-    }
-    if (systemParts.length > 0) {
-      messages.push({ role: 'system', content: systemParts.join('\n\n') })
-    }
-    messages.push({ role: 'user', content: input.input })
+    // Assemble the system prompt + recalled memory + user input through the
+    // single assembly home (prompt-assembly.ts). Recalled memory is emitted as
+    // a lower-authority fenced message, NOT inlined into the system tier.
+    const { messages } = assemble({
+      systemPrompt: config.systemPrompt,
+      objective: input.objective,
+      recalled,
+      userInput: input.input,
+    })
 
     const toolContext: ToolContext = { principal, objective: input.objective }
     const toolCalls: RunToolCall[] = []
