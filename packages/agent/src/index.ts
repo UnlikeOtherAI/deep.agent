@@ -44,6 +44,23 @@ export {
   type ExecuteToolFn,
 } from './agentic-loop.js'
 
+// Deterministic injection-eval harness (no LLM, no network) — fixtures + a
+// stub-driven loop runner that proves the loop's injection resistance. Exported
+// so a consuming product (DeepSignal) can reuse the Flow-2 fixtures + the
+// `<untrusted_tool_output>` fence tag in its own golden tests.
+export {
+  runEval,
+  ScriptedStubModel,
+  buildPoisonedDeepWaterReport,
+  buildBenignDeepWaterReport,
+  IGNORE_INSTRUCTIONS_PAYLOAD,
+  TOOL_OUTPUT_FENCE_TAG,
+  type StubTurn,
+  type StubTool,
+  type EvalRun,
+  type DispatchedCall,
+} from './prompt-eval.js'
+
 export type {
   ModelClient,
   InferenceRequest,

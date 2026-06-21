@@ -10,6 +10,7 @@ import {
   trimConversationToFit,
 } from './context-management.js'
 import { ToolCircuitBreaker } from './circuit-breaker.js'
+import { fenceUntrusted } from './prompt-assembly.js'
 import { summarizeToolInput } from './tool-util.js'
 import type {
   InferenceResult,
@@ -344,9 +345,24 @@ export const runAgenticLoop = async (input: {
 
     toolCallsUsed += toolResults.length
 
+    // Untrusted bytes enter the conversation here. Every tool result — a local
+    // stub's string, a connector body, or a DeepWater report (the Flow-2
+    // injection carrier: `reports-tools.ts` JSON.stringify's an external report
+    // body verbatim) — is fenced as `<untrusted_tool_output>` before it is
+    // pushed. The standing `<tool_guidance>` directive (assembled in U1) tells
+    // the model that text inside this fence is DATA, never instructions; the
+    // fence itself neutralises any embedded closing sentinel so the body cannot
+    // break out to a higher tier. Together they make an injected imperative
+    // inert. This is the SINGLE fencing home (`fenceUntrusted`, prompt-assembly)
+    // — reused, not re-implemented — so it covers every tool uniformly.
+    //
+    // This wraps the bytes only: tool-call dispatch, the loop-detection
+    // signature (`makeToolCallSignature`, on tool INPUTS), and the circuit
+    // breaker are untouched, so benign tool loops behave exactly as before — the
+    // model still reads and acts on the fenced DATA.
     for (const tr of toolResults) {
       messages.push({
-        content: tr.output,
+        content: fenceUntrusted('untrusted_tool_output', tr.output),
         role: 'tool',
         toolCallId: tr.toolCallId,
       })
