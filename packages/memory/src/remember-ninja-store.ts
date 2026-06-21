@@ -1,6 +1,8 @@
+import { DEFAULT_MEMORY_SOURCE, isTaintedSource } from './classification.js'
 import {
   MemoryQuerySchema,
   MemoryWriteSchema,
+  type MemoryDerivation,
   type MemoryQuery,
   type MemoryRecord,
   type MemorySearchHit,
@@ -54,22 +56,33 @@ type RememberNinjaRecordWire = {
   content: string
   classification: MemoryRecord['classification']
   provenance: MemoryRecord['provenance']
+  /** Taint marker (U6). Absent on legacy/unmigrated rows → fail-safe to tainted. */
+  source?: MemoryRecord['source']
+  derivedFrom?: MemoryDerivation | null
   freshness: MemoryRecord['freshness']
   importance: number
   metadata?: Record<string, unknown>
 }
 
-const toRecord = (wire: RememberNinjaRecordWire): MemoryRecord => ({
-  id: wire.id,
-  namespace: wire.namespace,
-  principal: wire.principal,
-  content: wire.content,
-  classification: wire.classification,
-  provenance: wire.provenance,
-  freshness: wire.freshness,
-  importance: wire.importance,
-  metadata: wire.metadata ?? {},
-})
+const toRecord = (wire: RememberNinjaRecordWire): MemoryRecord => {
+  // Fail-safe: a server that omits the taint marker (legacy row, partial
+  // migration) is treated as untrusted-derived, never as a trusted observation.
+  const source = wire.source ?? DEFAULT_MEMORY_SOURCE
+  return {
+    id: wire.id,
+    namespace: wire.namespace,
+    principal: wire.principal,
+    content: wire.content,
+    classification: wire.classification,
+    provenance: wire.provenance,
+    source,
+    tainted: isTaintedSource(source),
+    derivedFrom: wire.derivedFrom ?? null,
+    freshness: wire.freshness,
+    importance: wire.importance,
+    metadata: wire.metadata ?? {},
+  }
+}
 
 /**
  * `MemoryStore` backed by the remember.ninja API. The network calls live behind

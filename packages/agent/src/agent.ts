@@ -1,8 +1,10 @@
 import type { IdentityProvider, Principal } from '@deep/identity'
 import type {
   Classification,
+  MemoryDerivation,
   MemoryRecord,
   MemorySearchHit,
+  MemorySource,
   MemoryStore,
   Provenance,
 } from '@deep/memory'
@@ -14,6 +16,10 @@ import {
   type BudgetLimits,
   type LoopCallbacks,
 } from './agentic-loop.js'
+import {
+  gateMemoryProvenance,
+  type OverAssertionPolicy,
+} from './memory-write-gate.js'
 import { summarizeToolInput, truncateToolResult } from './tool-util.js'
 import { ToolRegistry, type ToolContext, type ToolDefinition } from './tools.js'
 import type { ModelClient, ProviderMessage } from './model.js'
@@ -22,6 +28,13 @@ import type { ModelClient, ProviderMessage } from './model.js'
 export type GatePolicy = {
   /** Classification applied to memories the agent writes. Default TENANT. */
   defaultClassification?: Classification
+  /**
+   * How the memory-write provenance gate (U6) handles an over-asserted write —
+   * one that claims a verified-observation provenance the run did not earn.
+   * `downgrade` (default, fail-safe) clamps it down and records it tainted;
+   * `reject` throws so the caller must fix the assertion.
+   */
+  onOverAssertedProvenance?: OverAssertionPolicy
 }
 
 export type CreateAgentConfig = {
@@ -59,7 +72,14 @@ export type RunMemoryWrite = {
   id: string
   content: string
   classification: Classification
+  /** The provenance actually persisted — clamped by the U6 gate if over-asserted. */
   provenance: Provenance
+  /** The trust label the gate derived for the content. */
+  source: MemorySource
+  /** True when the content came from untrusted input (recall fence honours this). */
+  tainted: boolean
+  /** True when the requested provenance was downgraded by the gate. */
+  provenanceDowngraded: boolean
 }
 
 export type RunInput = {
@@ -74,7 +94,24 @@ export type RunInput = {
   remember?: {
     content: string
     classification?: Classification
+    /**
+     * The provenance the caller asserts. NOT trusted as-is: the U6 write gate
+     * clamps it to what the run substantiates (a model-inferred claim from a run
+     * that touched tool/report output cannot be stored as a verified observation).
+     */
     provenance?: Provenance
+    /**
+     * Taint trail back to the untrusted inputs this memory was distilled from
+     * (run / tool-call / source ids) — persisted so a poisoned memory is
+     * traceable and revocable.
+     */
+    derivedFrom?: MemoryDerivation
+    /**
+     * Set true ONLY when the user literally confirmed this exact content this
+     * turn. Lets a genuine `confirmed-by-user` write through the gate; defaults
+     * false (fail-safe) so the model cannot self-authorize a user confirmation.
+     */
+    userConfirmed?: boolean
     importance?: number
   }
 }
@@ -126,6 +163,8 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
   const budget: BudgetLimits = { ...DEFAULT_BUDGET, ...config.budget }
   const defaultClassification: Classification =
     config.gate?.defaultClassification ?? 'TENANT'
+  const onOverAssertion: OverAssertionPolicy =
+    config.gate?.onOverAssertedProvenance ?? 'downgrade'
 
   const product = config.product ?? 'deep'
 
@@ -195,16 +234,33 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
     })
 
     // Write-back: persist the run's conclusion as a classified, provenanced
-    // memory. Agent-written memory defaults to `inferred-by-model` — the
-    // dangerous class (docs/memory.md) — unless the caller states otherwise.
+    // memory. The U6 write-provenance gate makes provenance a *derived* property:
+    // it clamps a caller-asserted provenance to what the run substantiates and
+    // tags the record with a taint marker the recall fence (U1) honours, so a
+    // model-inferred claim (incl. one that absorbed an untrusted tool/report body)
+    // can never be persisted as a verified `observed-from-source` fact.
     const memoryWrites: RunMemoryWrite[] = []
     if (input.remember) {
+      const gated = gateMemoryProvenance(
+        {
+          provenance: input.remember.provenance,
+          derivedFrom: input.remember.derivedFrom,
+        },
+        {
+          // Fail-safe: any tool output in the run taints a model-authored memory.
+          consumedToolOutput: toolCalls.length > 0,
+          userConfirmedContent: input.remember.userConfirmed,
+        },
+        { onOverAssertion },
+      )
       const record = await config.memory.write({
         namespace,
         principal: memoryPrincipal(principal),
         content: input.remember.content,
         classification: input.remember.classification ?? defaultClassification,
-        provenance: input.remember.provenance ?? 'inferred-by-model',
+        provenance: gated.provenance,
+        source: gated.source,
+        derivedFrom: gated.derivedFrom,
         importance: input.remember.importance,
       })
       memoryWrites.push({
@@ -212,6 +268,9 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
         content: record.content,
         classification: record.classification,
         provenance: record.provenance,
+        source: record.source,
+        tainted: record.tainted,
+        provenanceDowngraded: gated.downgraded,
       })
     }
 
