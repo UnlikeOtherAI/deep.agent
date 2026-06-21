@@ -16,6 +16,15 @@ export {
 } from './agent.js'
 
 export {
+  assemble,
+  fenceUntrusted,
+  MAX_RECALL_CHARS_PER_RECORD,
+  MAX_RECALL_CHARS_TOTAL,
+  type AssembleParts,
+  type AssembledMessages,
+} from './prompt-assembly.js'
+
+export {
   ToolRegistry,
   defineTool,
   type ToolDefinition,
