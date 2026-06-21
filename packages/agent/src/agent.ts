@@ -241,6 +241,10 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
     // can never be persisted as a verified `observed-from-source` fact.
     const memoryWrites: RunMemoryWrite[] = []
     if (input.remember) {
+      // Taint propagates through recall→write: if this run recalled any tainted
+      // (untrusted-derived) memory, a model-authored write that reasoned over it
+      // is itself untrusted-derived — it cannot be laundered to first-party.
+      const consumedTaintedMemory = recalled.some((record) => record.tainted === true)
       const gated = gateMemoryProvenance(
         {
           provenance: input.remember.provenance,
@@ -249,6 +253,8 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
         {
           // Fail-safe: any tool output in the run taints a model-authored memory.
           consumedToolOutput: toolCalls.length > 0,
+          // ...as does any tainted memory recalled into this run.
+          consumedTaintedMemory,
           userConfirmedContent: input.remember.userConfirmed,
         },
         { onOverAssertion },

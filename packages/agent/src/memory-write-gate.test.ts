@@ -60,6 +60,31 @@ test('untrusted-derived content is tainted even when the caller claims it is fir
   assert.equal(gated.downgraded, false)
 })
 
+test('recalled-tainted memory taints a no-tool write (laundering blocked)', () => {
+  // No tools ran, but the run recalled a tainted (untrusted-derived) record.
+  // Taint must propagate: the new write is untrusted-derived, not laundered to
+  // first-party-trusted, and a verified observation is clamped to inference.
+  const gated = gateMemoryProvenance(
+    { provenance: 'observed-from-source' },
+    { consumedToolOutput: false, consumedTaintedMemory: true },
+  )
+  assert.equal(gated.source, 'untrusted-derived')
+  assert.equal(gated.provenance, 'inferred-by-model')
+  assert.equal(gated.downgraded, true)
+})
+
+test('user confirmation still stands over recalled-tainted memory', () => {
+  // The user vouched for the exact string this turn → first-party even though
+  // tainted memory was recalled. Confirmation is the one upgrade path.
+  const gated = gateMemoryProvenance(
+    { provenance: 'confirmed-by-user' },
+    { consumedToolOutput: false, consumedTaintedMemory: true, userConfirmedContent: true },
+  )
+  assert.equal(gated.source, 'first-party-trusted')
+  assert.equal(gated.provenance, 'confirmed-by-user')
+  assert.equal(gated.downgraded, false)
+})
+
 test('benign first-party inference passes through unchanged', () => {
   // No tools, no over-assertion: a pure model conclusion stays `inferred-by-model`
   // and first-party. Benign memory is not broken.

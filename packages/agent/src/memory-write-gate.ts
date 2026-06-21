@@ -33,6 +33,14 @@ export type RunTrustSignals = {
    */
   consumedToolOutput: boolean
   /**
+   * True when this run RECALLED at least one tainted memory record (a prior
+   * `untrusted-derived` write). Taint must propagate through recall→write: a
+   * later no-tool run that reasoned over tainted recalled memory is itself
+   * untrusted-derived, so its write cannot be laundered back to
+   * `first-party-trusted`. Defaults false (fail-safe). See agent.ts write seam.
+   */
+  consumedTaintedMemory?: boolean
+  /**
    * True only when the content the caller wants to persist was literally
    * confirmed by the user in this turn (not merely produced by the model). Lets
    * a genuine `confirmed-by-user` write through; defaults false (fail-safe).
@@ -92,9 +100,10 @@ const DEFAULT_REQUESTED_PROVENANCE: Provenance = 'inferred-by-model'
 
 /**
  * Derive the content's trust label from the run, NEVER from the caller's
- * assertion. Fail-safe: a run that consumed any tool output, or a caller who
- * did not prove the content is first-party, yields `untrusted-derived`. A caller
- * cannot upgrade to `first-party-trusted`; only the run's own signals can.
+ * assertion. Fail-safe: a run that consumed any tool output OR recalled any
+ * tainted memory, or a caller who did not prove the content is first-party,
+ * yields `untrusted-derived`. A caller cannot upgrade to `first-party-trusted`;
+ * only the run's own signals can.
  */
 const deriveSource = (
   signals: RunTrustSignals,
@@ -103,10 +112,15 @@ const deriveSource = (
   // User-confirmed content is first-party even if tools also ran this turn:
   // the user vouched for the exact string being stored.
   if (userConfirmed) return 'first-party-trusted'
-  // Any tool output in the run taints the conclusion the model may have drawn.
-  if (signals.consumedToolOutput) return DEFAULT_MEMORY_SOURCE
-  // No tools, no user confirmation: a pure model turn is still an inference, but
-  // it consumed no untrusted body — treat as first-party (system-authored).
+  // Untrusted input taints the conclusion the model may have drawn: either tool
+  // output in this run, OR tainted memory recalled into it (taint propagates
+  // through recall→write so a later no-tool run cannot launder it clean).
+  if (signals.consumedToolOutput || signals.consumedTaintedMemory === true) {
+    return DEFAULT_MEMORY_SOURCE
+  }
+  // No tools, no tainted recall, no user confirmation: a pure model turn is
+  // still an inference, but it consumed no untrusted body — treat as first-party
+  // (system-authored).
   return 'first-party-trusted'
 }
 
