@@ -98,16 +98,117 @@ const sentinelPattern = (tag: string): RegExp =>
   new RegExp(`<\\s*/?\\s*${tag}(\\s[^>]*)?>`, 'gi')
 
 /**
+ * A character a renderer/model treats as invisible — so it can be smuggled INTO
+ * or ADJACENT TO a sentinel tag to dodge a byte-exact match while still
+ * normalising to the fence terminator on screen (a fence-escape via Unicode
+ * normalisation). Membership is the COMPLETE official Unicode
+ * `Default_Ignorable_Code_Point` set (via the property escape — so no range can
+ * ever be hand-omitted again, the round-3 root fix) PLUS `Cc` (the C0/C1 control
+ * codes, which carry the DEL/NUL/etc. controls that are not in the
+ * default-ignorable property but are stripped by renderers all the same).
+ *
+ * The property escape is applied to a SINGLE code point (a one-char string from
+ * `String.fromCodePoint`). On a single code point a property escape cannot trip
+ * ESLint's `no-misleading-character-class` (no class of mixed-width members) nor
+ * `no-control-regex` (the pattern contains no literal control character — the
+ * control is in the *input*, matched structurally by `\p{Cc}`), so no lint rule
+ * is weakened or suppressed.
+ *
+ * NOT matched: ordinary whitespace (space/tab/newline) — the existing sentinel
+ * pattern already tolerates that inside a tag, and stripping it would over-defang
+ * legitimate content. Combining marks (e.g. U+0301) are NOT in either set and so
+ * are correctly preserved.
+ */
+const IGNORABLE_OR_CONTROL = /\p{Default_Ignorable_Code_Point}|\p{Cc}/u
+
+/** True when `ch` is a single default-ignorable / control / zero-width char. */
+const isDefaultIgnorable = (ch: string): boolean => {
+  const cp = ch.codePointAt(0)
+  if (cp === undefined) return false
+  // Test the single code point (not the raw UTF-16 unit) so astral
+  // default-ignorables (e.g. U+1BCA0, U+1D173, U+E0100) are matched correctly.
+  return IGNORABLE_OR_CONTROL.test(String.fromCodePoint(cp))
+}
+
+/**
  * Neutralise any occurrence of the fence's own open/close sentinel inside an
  * untrusted body. A body literally containing `</recalled_memory>` (or
  * `<recalled_memory>`) has the angle brackets defanged to `‹…›` so the fence
  * cannot be closed early and subsequent text cannot escape to a higher tier.
- * Idempotent and lossless of the human-readable text (only the brackets change).
+ *
+ * Unicode-hardened: a candidate tag is matched against a copy with all
+ * default-ignorable / control / zero-width characters stripped, then the
+ * defang is applied to the ORIGINAL bytes of the span. So a closer such as
+ * `</untrusted_tool_output[ZWSP]>` or `</untrusted_tool[ZWJ]_output>` — which is
+ * NOT a byte-identical terminator but normalises to one for the model — is still
+ * defanged, brackets and all, with no reconstructable closing tag surviving in
+ * the model-facing text. Only spans that normalise to a sentinel are touched;
+ * legitimate content (and stray invisibles elsewhere) is untouched.
+ *
+ * Idempotent and lossless of the human-readable text (only the brackets of a
+ * reconstructed sentinel change).
  */
-const neutraliseSentinel = (tag: string, body: string): string =>
-  body.replace(sentinelPattern(tag), (match) =>
-    match.replace(/</g, '‹').replace(/>/g, '›'),
-  )
+const neutraliseSentinel = (tag: string, body: string): string => {
+  const pattern = sentinelPattern(tag)
+  // Build a stripped view of the body and a map from each stripped-string index
+  // back to its originating index in the original body. Scanning the pattern
+  // over the stripped view lets a tag interspersed with invisibles still match;
+  // the index map then projects each match span back onto the ORIGINAL bytes so
+  // the defang covers the real (invisible-laden) tag, not a phantom of it.
+  const stripped: string[] = []
+  const originalIndexOf: number[] = []
+  for (const ch of charsOf(body)) {
+    if (isDefaultIgnorable(ch.value)) continue
+    stripped.push(ch.value)
+    originalIndexOf.push(ch.start)
+  }
+  const strippedStr = stripped.join('')
+
+  // Collect the original-byte spans whose stripped form is a sentinel tag.
+  type Span = { start: number; end: number }
+  const spans: Span[] = []
+  for (let m = pattern.exec(strippedStr); m !== null; m = pattern.exec(strippedStr)) {
+    const sStart = m.index
+    const sEnd = m.index + m[0].length // exclusive, in stripped coords
+    const origStart = originalIndexOf[sStart]
+    // The original end is the byte just after the last surviving char of the
+    // match — i.e. the original index of the next surviving char, or EOS. Any
+    // invisibles that trailed the match's final `>` are NOT part of the tag, so
+    // we end at the original position of the match's last surviving char + 1.
+    const lastSurviving = originalIndexOf[sEnd - 1]
+    if (origStart === undefined || lastSurviving === undefined) continue
+    spans.push({ start: origStart, end: lastSurviving + 1 })
+    if (m[0].length === 0) pattern.lastIndex += 1 // guard against zero-width loops
+  }
+
+  if (spans.length === 0) return body
+
+  // Rewrite the original body span-by-span, defanging the angle brackets of each
+  // reconstructed sentinel (the invisibles inside the span are preserved as-is,
+  // but with their brackets neutralised they can no longer form a closer).
+  let out = ''
+  let cursor = 0
+  for (const span of spans) {
+    out += body.slice(cursor, span.start)
+    out += body.slice(span.start, span.end).replace(/</g, '‹').replace(/>/g, '›')
+    cursor = span.end
+  }
+  out += body.slice(cursor)
+  return out
+}
+
+/**
+ * Iterate a string by Unicode code point, yielding each character with the
+ * UTF-16 index at which it starts. Using code points (not UTF-16 units) keeps
+ * the index map correct across astral characters.
+ */
+function* charsOf(s: string): Generator<{ value: string; start: number }> {
+  let i = 0
+  for (const value of s) {
+    yield { value, start: i }
+    i += value.length
+  }
+}
 
 /**
  * Wrap an untrusted body in a fence whose embedded instructions are inert.
