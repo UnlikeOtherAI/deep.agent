@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { MemoryWriteSchema, MemoryQuerySchema } from './store.js'
+import { MemoryWriteSchema, MemoryQuerySchema, recordTrustFields } from './store.js'
 import type {
   MemoryPrincipal,
   MemoryQuery,
@@ -54,6 +54,7 @@ export class InMemoryStore implements MemoryStore {
       content: parsed.content,
       classification: parsed.classification,
       provenance: parsed.provenance,
+      ...recordTrustFields(parsed),
       freshness: { writtenAt: now, lastVerifiedAt: null },
       importance: parsed.importance ?? 0.5,
       metadata: parsed.metadata ?? {},

@@ -58,3 +58,44 @@ export const ProvenanceSchema = z.enum([
   'imported',
 ])
 export type Provenance = z.infer<typeof ProvenanceSchema>
+
+/**
+ * The trust label of the content that produced a memory — the WRITE-side taint
+ * marker that the recall fence honours (U6 write-provenance gate; pairs with
+ * U1's recall relocation). It records *where the content came from*, not what
+ * the caller asserts about it:
+ *
+ * - `first-party-trusted` — content originated from a first-party trusted source
+ *   (the system itself, or text the user literally confirmed). Only such a write
+ *   may carry a verified-observation provenance.
+ * - `untrusted-derived` — content was derived from untrusted input (tool / report
+ *   / connector / world data the run consumed). It is **tainted**: it can never
+ *   be persisted as a verified observation, and recall treats it at lower
+ *   authority.
+ *
+ * Fail-safe: when the source cannot be proven first-party, it defaults to
+ * `untrusted-derived` (the lower-trust class).
+ */
+export const MemorySourceSchema = z.enum(['first-party-trusted', 'untrusted-derived'])
+export type MemorySource = z.infer<typeof MemorySourceSchema>
+
+/** The safe default when a write's source cannot be proven first-party. */
+export const DEFAULT_MEMORY_SOURCE: MemorySource = 'untrusted-derived'
+
+/** True when a memory's source makes it tainted (untrusted-derived). */
+export const isTaintedSource = (source: MemorySource): boolean =>
+  source === 'untrusted-derived'
+
+/**
+ * Provenance classes that assert a *verified observation* — a claim the model
+ * may not self-authorize. A model-inferred claim derived from untrusted content
+ * must never be persisted as one of these; the write gate downgrades or rejects.
+ */
+const VERIFIED_OBSERVATION_PROVENANCES: ReadonlySet<Provenance> = new Set<Provenance>([
+  'observed-from-source',
+  'confirmed-by-user',
+])
+
+/** True when a provenance asserts a verified observation (vs. an inference). */
+export const isVerifiedObservationProvenance = (provenance: Provenance): boolean =>
+  VERIFIED_OBSERVATION_PROVENANCES.has(provenance)

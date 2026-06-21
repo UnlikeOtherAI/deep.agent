@@ -2,8 +2,11 @@ import { z } from 'zod'
 
 import {
   ClassificationSchema,
+  MemorySourceSchema,
   ProvenanceSchema,
+  isTaintedSource,
   type Classification,
+  type MemorySource,
   type Provenance,
 } from './classification.js'
 
@@ -27,17 +30,44 @@ export const FreshnessSchema = z.object({
 })
 export type Freshness = z.infer<typeof FreshnessSchema>
 
-/** A write into memory. Every write MUST carry classification + provenance. */
+/**
+ * A taint-trail reference: which run / tool-call / report a memory was distilled
+ * from. Carried so a poisoned memory can be traced to its source and bulk-revoked,
+ * and so recall can down-rank memory derived from untrusted bodies.
+ */
+export const MemoryDerivationSchema = z.object({
+  /** The run that produced this memory, if known. */
+  runId: z.string().min(1).optional(),
+  /** Tool-call ids whose (untrusted) output fed this memory. */
+  toolCallIds: z.array(z.string().min(1)).optional(),
+  /** Free-form source ids (e.g. DeepWater report ids) this memory absorbed. */
+  sourceRefs: z.array(z.string().min(1)).optional(),
+})
+export type MemoryDerivation = z.infer<typeof MemoryDerivationSchema>
+
+/**
+ * A write into memory. Every write MUST carry classification + provenance, and a
+ * `source` trust label (the U6 write-provenance taint marker). `source` defaults
+ * to the safe (`untrusted-derived`) class when the caller cannot prove the
+ * content is first-party — so an omitted label can never silently become a
+ * verified observation.
+ */
 export const MemoryWriteSchema = z.object({
   namespace: z.string().min(1),
   principal: MemoryPrincipalSchema,
   content: z.string().min(1),
   classification: ClassificationSchema,
   provenance: ProvenanceSchema,
+  /** Trust label of the content (fail-safe default: `untrusted-derived`). */
+  source: MemorySourceSchema.default('untrusted-derived'),
+  /** Taint trail back to the untrusted inputs this memory was distilled from. */
+  derivedFrom: MemoryDerivationSchema.optional(),
   importance: z.number().min(0).max(1).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 })
-export type MemoryWrite = z.infer<typeof MemoryWriteSchema>
+export type MemoryWrite = z.input<typeof MemoryWriteSchema>
+/** The write after defaults are applied (`source` always present). */
+export type ParsedMemoryWrite = z.output<typeof MemoryWriteSchema>
 
 /** A stored, retrievable memory record. */
 export type MemoryRecord = {
@@ -47,10 +77,29 @@ export type MemoryRecord = {
   content: string
   classification: Classification
   provenance: Provenance
+  /** The trust label of the content this memory was distilled from. */
+  source: MemorySource
+  /**
+   * Derived from `source`: `true` when the content came from untrusted input.
+   * The recall fence (U1) reads this to down-rank / fence tainted memory. Not
+   * caller-asserted — computed at write time so it cannot be spoofed.
+   */
+  tainted: boolean
+  /** Taint trail back to the untrusted inputs this memory was distilled from. */
+  derivedFrom: MemoryDerivation | null
   freshness: Freshness
   importance: number
   metadata: Record<string, unknown>
 }
+
+/** Build the stored fields a record derives from a parsed write (taint marker). */
+export const recordTrustFields = (
+  write: ParsedMemoryWrite,
+): { source: MemorySource; tainted: boolean; derivedFrom: MemoryDerivation | null } => ({
+  source: write.source,
+  tainted: isTaintedSource(write.source),
+  derivedFrom: write.derivedFrom ?? null,
+})
 
 /** A search query, scoped by namespace + principal and allowed classifications. */
 export const MemoryQuerySchema = z.object({

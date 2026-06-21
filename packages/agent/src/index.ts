@@ -79,6 +79,16 @@ export {
   truncateToolResult,
 } from './tool-util.js'
 
+export {
+  gateMemoryProvenance,
+  MemoryProvenanceError,
+  type RunTrustSignals,
+  type RequestedProvenance,
+  type GatedProvenance,
+  type OverAssertionPolicy,
+  type ProvenanceGateConfig,
+} from './memory-write-gate.js'
+
 // Re-export the dependency packages so a product can import everything from
 // `@deep/agent` (the architecture's "single package re-exporting the modules"
 // starting point — split later when a consumer needs one independently).
