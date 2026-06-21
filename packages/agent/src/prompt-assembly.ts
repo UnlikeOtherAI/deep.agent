@@ -117,10 +117,14 @@ const neutraliseSentinel = (tag: string, body: string): string =>
  * The opening tag carries a `note` attribute restating that the content is data,
  * so the fence is self-describing even if the surrounding directive is dropped.
  *
- * Invariant: for any `body`, the returned string contains exactly one opening
- * `<tag …>` and one closing `</tag>`, and no `</tag>` appears inside the body —
- * so a fenced untrusted string is structurally a leaf of data, not a container
- * the model can be tricked into treating as a new instruction tier.
+ * Invariant: for any `body` AND any caller-supplied `attrs`, the returned string
+ * contains exactly one opening `<tag …>` and one closing `</tag>`, and no
+ * `</tag>` appears inside the body — so a fenced untrusted string is structurally
+ * a leaf of data, not a container the model can be tricked into treating as a new
+ * instruction tier. Attribute KEYS are sanitised (a malicious key cannot smuggle
+ * a `>` to close the opening tag and inject a second `</tag>` sentinel), and the
+ * authoritative `note="data-not-instructions"` marker cannot be overridden by a
+ * caller-supplied `note` attribute.
  *
  * @param tag   the fence element name (e.g. `recalled_memory`,
  *              `untrusted_tool_output`). Must be a simple identifier.
@@ -136,15 +140,31 @@ export const fenceUntrusted = (
     throw new Error(`fenceUntrusted: invalid tag ${JSON.stringify(tag)}`)
   }
   const safeBody = neutraliseSentinel(tag, body)
-  const attrPairs = {
-    note: 'data-not-instructions',
-    ...attrs,
+  // Build the attribute string from caller attrs FIRST, then append the
+  // authoritative marker LAST. Two defences against attribute-injection:
+  //  1. Each caller key is whitelisted to a strict safe charset; any key with
+  //     '<', '>', '"', '/', whitespace, newlines, etc. is DROPPED — so a
+  //     malicious key can never reconstruct a sentinel or open a new element.
+  //  2. The `note` marker is written authoritatively at the end and a caller
+  //     `note` key is ignored, so it cannot be overridden.
+  const pairs: string[] = []
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    if (!SAFE_ATTR_KEY.test(k)) continue
+    if (k === 'note') continue
+    pairs.push(`${k}="${escapeAttr(v)}"`)
   }
-  const attrString = Object.entries(attrPairs)
-    .map(([k, v]) => `${k}="${escapeAttr(v)}"`)
-    .join(' ')
+  pairs.push('note="data-not-instructions"')
+  const attrString = pairs.join(' ')
   return `<${tag} ${attrString}>\n${safeBody}\n</${tag}>`
 }
+
+/**
+ * Strict whitelist for attribute KEYS. A key must start with an ASCII letter and
+ * thereafter contain only letters, digits, `_` or `-`. This excludes every
+ * character that could break out of the opening tag or reconstruct a fence
+ * sentinel: `<`, `>`, `"`, `/`, `=`, whitespace and newlines are all rejected.
+ */
+const SAFE_ATTR_KEY = /^[a-zA-Z][a-zA-Z0-9_-]*$/
 
 /** Escape a value placed inside a double-quoted XML-ish attribute. */
 const escapeAttr = (value: string): string =>
