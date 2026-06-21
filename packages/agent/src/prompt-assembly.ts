@@ -98,16 +98,127 @@ const sentinelPattern = (tag: string): RegExp =>
   new RegExp(`<\\s*/?\\s*${tag}(\\s[^>]*)?>`, 'gi')
 
 /**
+ * Inclusive code-point ranges a renderer/model treats as invisible — so they can
+ * be smuggled INTO or ADJACENT TO a sentinel tag to dodge a byte-exact match
+ * while still normalising to the fence terminator on screen (a fence-escape via
+ * Unicode normalisation). Covers the Unicode default-ignorable set plus C0/C1
+ * control codes.
+ *
+ * Modelled as explicit ranges (not a regex character class) deliberately: a
+ * class mixing C0 controls with combining marks trips ESLint's
+ * `no-control-regex` / `no-misleading-character-class` heuristics, and a simple
+ * numeric membership test is both clearer and unambiguous.
+ *
+ * NOT included: ordinary whitespace (space/tab/newline) — the existing sentinel
+ * pattern already tolerates that inside a tag, and stripping it would over-defang
+ * legitimate content.
+ */
+const DEFAULT_IGNORABLE_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x0000, 0x001f], // C0 controls (incl. NUL)
+  [0x007f, 0x009f], // DEL + C1 controls
+  [0x00ad, 0x00ad], // soft hyphen
+  [0x034f, 0x034f], // combining grapheme joiner
+  [0x061c, 0x061c], // Arabic letter mark
+  [0x115f, 0x1160], // Hangul fillers
+  [0x17b4, 0x17b5], // Khmer inherent vowels
+  [0x180b, 0x180f], // Mongolian free/vowel separators
+  [0x200b, 0x200f], // ZWSP, ZWNJ, ZWJ, LRM, RLM
+  [0x202a, 0x202e], // bidi embeddings/overrides
+  [0x2060, 0x206f], // word joiner, invisible ops, deprecated format
+  [0xfe00, 0xfe0f], // variation selectors
+  [0xfeff, 0xfeff], // BOM / zero-width no-break space
+  [0xfff0, 0xfffb], // specials / interlinear annotation
+]
+
+/** True when `ch` is a single default-ignorable / control / zero-width char. */
+const isDefaultIgnorable = (ch: string): boolean => {
+  const cp = ch.codePointAt(0)
+  if (cp === undefined) return false
+  for (const [lo, hi] of DEFAULT_IGNORABLE_RANGES) {
+    if (cp >= lo && cp <= hi) return true
+  }
+  return false
+}
+
+/**
  * Neutralise any occurrence of the fence's own open/close sentinel inside an
  * untrusted body. A body literally containing `</recalled_memory>` (or
  * `<recalled_memory>`) has the angle brackets defanged to `‹…›` so the fence
  * cannot be closed early and subsequent text cannot escape to a higher tier.
- * Idempotent and lossless of the human-readable text (only the brackets change).
+ *
+ * Unicode-hardened: a candidate tag is matched against a copy with all
+ * default-ignorable / control / zero-width characters stripped, then the
+ * defang is applied to the ORIGINAL bytes of the span. So a closer such as
+ * `</untrusted_tool_output[ZWSP]>` or `</untrusted_tool[ZWJ]_output>` — which is
+ * NOT a byte-identical terminator but normalises to one for the model — is still
+ * defanged, brackets and all, with no reconstructable closing tag surviving in
+ * the model-facing text. Only spans that normalise to a sentinel are touched;
+ * legitimate content (and stray invisibles elsewhere) is untouched.
+ *
+ * Idempotent and lossless of the human-readable text (only the brackets of a
+ * reconstructed sentinel change).
  */
-const neutraliseSentinel = (tag: string, body: string): string =>
-  body.replace(sentinelPattern(tag), (match) =>
-    match.replace(/</g, '‹').replace(/>/g, '›'),
-  )
+const neutraliseSentinel = (tag: string, body: string): string => {
+  const pattern = sentinelPattern(tag)
+  // Build a stripped view of the body and a map from each stripped-string index
+  // back to its originating index in the original body. Scanning the pattern
+  // over the stripped view lets a tag interspersed with invisibles still match;
+  // the index map then projects each match span back onto the ORIGINAL bytes so
+  // the defang covers the real (invisible-laden) tag, not a phantom of it.
+  const stripped: string[] = []
+  const originalIndexOf: number[] = []
+  for (const ch of charsOf(body)) {
+    if (isDefaultIgnorable(ch.value)) continue
+    stripped.push(ch.value)
+    originalIndexOf.push(ch.start)
+  }
+  const strippedStr = stripped.join('')
+
+  // Collect the original-byte spans whose stripped form is a sentinel tag.
+  type Span = { start: number; end: number }
+  const spans: Span[] = []
+  for (let m = pattern.exec(strippedStr); m !== null; m = pattern.exec(strippedStr)) {
+    const sStart = m.index
+    const sEnd = m.index + m[0].length // exclusive, in stripped coords
+    const origStart = originalIndexOf[sStart]
+    // The original end is the byte just after the last surviving char of the
+    // match — i.e. the original index of the next surviving char, or EOS. Any
+    // invisibles that trailed the match's final `>` are NOT part of the tag, so
+    // we end at the original position of the match's last surviving char + 1.
+    const lastSurviving = originalIndexOf[sEnd - 1]
+    if (origStart === undefined || lastSurviving === undefined) continue
+    spans.push({ start: origStart, end: lastSurviving + 1 })
+    if (m[0].length === 0) pattern.lastIndex += 1 // guard against zero-width loops
+  }
+
+  if (spans.length === 0) return body
+
+  // Rewrite the original body span-by-span, defanging the angle brackets of each
+  // reconstructed sentinel (the invisibles inside the span are preserved as-is,
+  // but with their brackets neutralised they can no longer form a closer).
+  let out = ''
+  let cursor = 0
+  for (const span of spans) {
+    out += body.slice(cursor, span.start)
+    out += body.slice(span.start, span.end).replace(/</g, '‹').replace(/>/g, '›')
+    cursor = span.end
+  }
+  out += body.slice(cursor)
+  return out
+}
+
+/**
+ * Iterate a string by Unicode code point, yielding each character with the
+ * UTF-16 index at which it starts. Using code points (not UTF-16 units) keeps
+ * the index map correct across astral characters.
+ */
+function* charsOf(s: string): Generator<{ value: string; start: number }> {
+  let i = 0
+  for (const value of s) {
+    yield { value, start: i }
+    i += value.length
+  }
+}
 
 /**
  * Wrap an untrusted body in a fence whose embedded instructions are inert.
