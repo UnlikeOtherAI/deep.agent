@@ -98,46 +98,36 @@ const sentinelPattern = (tag: string): RegExp =>
   new RegExp(`<\\s*/?\\s*${tag}(\\s[^>]*)?>`, 'gi')
 
 /**
- * Inclusive code-point ranges a renderer/model treats as invisible — so they can
- * be smuggled INTO or ADJACENT TO a sentinel tag to dodge a byte-exact match
- * while still normalising to the fence terminator on screen (a fence-escape via
- * Unicode normalisation). Covers the Unicode default-ignorable set plus C0/C1
- * control codes.
+ * A character a renderer/model treats as invisible — so it can be smuggled INTO
+ * or ADJACENT TO a sentinel tag to dodge a byte-exact match while still
+ * normalising to the fence terminator on screen (a fence-escape via Unicode
+ * normalisation). Membership is the COMPLETE official Unicode
+ * `Default_Ignorable_Code_Point` set (via the property escape — so no range can
+ * ever be hand-omitted again, the round-3 root fix) PLUS `Cc` (the C0/C1 control
+ * codes, which carry the DEL/NUL/etc. controls that are not in the
+ * default-ignorable property but are stripped by renderers all the same).
  *
- * Modelled as explicit ranges (not a regex character class) deliberately: a
- * class mixing C0 controls with combining marks trips ESLint's
- * `no-control-regex` / `no-misleading-character-class` heuristics, and a simple
- * numeric membership test is both clearer and unambiguous.
+ * The property escape is applied to a SINGLE code point (a one-char string from
+ * `String.fromCodePoint`). On a single code point a property escape cannot trip
+ * ESLint's `no-misleading-character-class` (no class of mixed-width members) nor
+ * `no-control-regex` (the pattern contains no literal control character — the
+ * control is in the *input*, matched structurally by `\p{Cc}`), so no lint rule
+ * is weakened or suppressed.
  *
- * NOT included: ordinary whitespace (space/tab/newline) — the existing sentinel
+ * NOT matched: ordinary whitespace (space/tab/newline) — the existing sentinel
  * pattern already tolerates that inside a tag, and stripping it would over-defang
- * legitimate content.
+ * legitimate content. Combining marks (e.g. U+0301) are NOT in either set and so
+ * are correctly preserved.
  */
-const DEFAULT_IGNORABLE_RANGES: ReadonlyArray<readonly [number, number]> = [
-  [0x0000, 0x001f], // C0 controls (incl. NUL)
-  [0x007f, 0x009f], // DEL + C1 controls
-  [0x00ad, 0x00ad], // soft hyphen
-  [0x034f, 0x034f], // combining grapheme joiner
-  [0x061c, 0x061c], // Arabic letter mark
-  [0x115f, 0x1160], // Hangul fillers
-  [0x17b4, 0x17b5], // Khmer inherent vowels
-  [0x180b, 0x180f], // Mongolian free/vowel separators
-  [0x200b, 0x200f], // ZWSP, ZWNJ, ZWJ, LRM, RLM
-  [0x202a, 0x202e], // bidi embeddings/overrides
-  [0x2060, 0x206f], // word joiner, invisible ops, deprecated format
-  [0xfe00, 0xfe0f], // variation selectors
-  [0xfeff, 0xfeff], // BOM / zero-width no-break space
-  [0xfff0, 0xfffb], // specials / interlinear annotation
-]
+const IGNORABLE_OR_CONTROL = /\p{Default_Ignorable_Code_Point}|\p{Cc}/u
 
 /** True when `ch` is a single default-ignorable / control / zero-width char. */
 const isDefaultIgnorable = (ch: string): boolean => {
   const cp = ch.codePointAt(0)
   if (cp === undefined) return false
-  for (const [lo, hi] of DEFAULT_IGNORABLE_RANGES) {
-    if (cp >= lo && cp <= hi) return true
-  }
-  return false
+  // Test the single code point (not the raw UTF-16 unit) so astral
+  // default-ignorables (e.g. U+1BCA0, U+1D173, U+E0100) are matched correctly.
+  return IGNORABLE_OR_CONTROL.test(String.fromCodePoint(cp))
 }
 
 /**
