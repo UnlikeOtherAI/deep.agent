@@ -22,6 +22,9 @@ const record = (over: Partial<MemoryRecord> & { content: string }): MemoryRecord
   freshness: over.freshness ?? { writtenAt: '2026-01-01T00:00:00Z', lastVerifiedAt: null },
   importance: over.importance ?? 0.5,
   metadata: over.metadata ?? {},
+  source: over.source ?? 'first-party-trusted',
+  tainted: over.tainted ?? false,
+  derivedFrom: over.derivedFrom ?? null,
 })
 
 /** A message's content as a definite string (assemble emits no null content). */
