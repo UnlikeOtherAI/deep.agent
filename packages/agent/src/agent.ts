@@ -91,6 +91,11 @@ export type RunInput = {
   objective?: string
   /** The trigger: a message / signal / task. */
   input: string
+  /**
+   * Prior conversation turns, oldest first, replayed into the model so the run
+   * has in-conversation context. The current `input` is appended after these.
+   */
+  history?: { role: 'user' | 'assistant'; content: string }[]
   /** Memory to write back at the end of the run (the run's conclusion). */
   remember?: {
     content: string
@@ -182,13 +187,15 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
     })
     const recalled = recalledHits.map((hit) => hit.record)
 
-    // Assemble the system prompt + recalled memory + user input through the
-    // single assembly home (prompt-assembly.ts). Recalled memory is emitted as
-    // a lower-authority fenced message, NOT inlined into the system tier.
+    // Assemble the system prompt + recalled memory + conversation history + user
+    // input through the single assembly home (prompt-assembly.ts). Recalled
+    // memory is emitted as a lower-authority fenced message, NOT inlined into
+    // the system tier.
     const { messages } = assemble({
       systemPrompt: config.systemPrompt,
       objective: input.objective,
       recalled,
+      history: input.history,
       userInput: input.input,
     })
 

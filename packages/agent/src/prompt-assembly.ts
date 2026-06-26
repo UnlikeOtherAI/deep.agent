@@ -47,6 +47,12 @@ export type AssembleParts = {
   objective?: string
   /** Memory recalled for this principal (already capped at MAX_RECALL). */
   recalled: readonly MemoryRecord[]
+  /**
+   * Prior conversation turns, oldest first, replayed after the system tier and
+   * recalled memory so the run carries in-conversation context. These are real
+   * turns of this conversation, so they sit at the same tier as `userInput`.
+   */
+  history?: readonly { role: 'user' | 'assistant'; content: string }[]
   /** The trigger: the user's message / signal / task. */
   userInput: string
 }
@@ -344,6 +350,10 @@ export const assemble = (parts: AssembleParts): AssembledMessages => {
       role: 'user',
       content: fenceUntrusted('recalled_memory', recalledBody),
     })
+  }
+
+  for (const turn of parts.history ?? []) {
+    messages.push({ role: turn.role, content: turn.content })
   }
 
   messages.push({ role: 'user', content: parts.userInput })
