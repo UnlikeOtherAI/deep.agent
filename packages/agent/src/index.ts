@@ -97,6 +97,22 @@ export {
 } from './tool-util.js'
 
 export {
+  assertCrawlUrlAllowed,
+  buildCrawl4AiPayload,
+  createCrawl4AiClient,
+  createCrawlerTool,
+  formatCrawlToolOutput,
+  type Crawl4AiClientOptions,
+  type CrawlerClient,
+  type CrawlPage,
+  type CrawlRequest,
+  type CrawlResult,
+  type CrawlSafetyPolicy,
+  type CrawlStrategy,
+  type CreateCrawlerToolOptions,
+} from './web-crawler.js'
+
+export {
   gateMemoryProvenance,
   MemoryProvenanceError,
   type RunTrustSignals,
