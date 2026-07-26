@@ -137,3 +137,87 @@ test('RememberNinjaStore mints a DPoP token then writes/reads/searches assertion
   assert.equal(hits[0]!.record.content, 'note')
   assert.equal(hits[0]!.score, 0.9)
 })
+
+test('RememberNinjaStore round-trips the U6 taint marker and fails safe without it', async () => {
+  const calls: RnCall[] = []
+  const store = new RememberNinjaStore({
+    url: 'https://api.remember.ninja',
+    apiKey: 'rk_test',
+    workspaceId: 'ws_1',
+    enabled: true,
+    fetchImpl: rnFetch(calls),
+  })
+
+  // A first-party observation keeps its trust label through write → read.
+  const trusted = await store.write({
+    namespace: 'p/t',
+    principal: { user: 'u' },
+    content: 'observed',
+    classification: 'TENANT',
+    provenance: 'observed-from-source',
+    source: 'first-party-trusted',
+    derivedFrom: { runId: 'run_1' },
+  })
+  assert.equal(trusted.source, 'first-party-trusted')
+  assert.equal(trusted.tainted, false)
+  assert.deepEqual(trusted.derivedFrom, { runId: 'run_1' })
+  assert.equal((await store.read({ namespace: 'p/t', id: 'rn-1' }))?.tainted, false)
+
+  // An omitted label defaults to untrusted-derived — never a trusted observation.
+  const unlabelled = await store.write({
+    namespace: 'p/t',
+    principal: { user: 'u' },
+    content: 'distilled',
+    classification: 'TENANT',
+    provenance: 'imported',
+  })
+  assert.equal(unlabelled.source, 'untrusted-derived')
+  assert.equal(unlabelled.tainted, true)
+  assert.equal(unlabelled.derivedFrom, null)
+})
+
+test('RememberNinjaStore treats a legacy assertion with no taint marker as tainted', async () => {
+  // A row written before U6 carries no `source` in provenance.deepAgent.
+  const legacyFetch = ((url: string | URL | Request) => {
+    const urlText = url instanceof Request ? url.url : url.toString()
+    const json = (data: unknown) =>
+      new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    if (urlText.endsWith('/v1/auth/tokens')) {
+      return Promise.resolve(
+        json({ data: { access_token: 'at_1', principal_id: 'pr_1', exp: Math.floor(Date.now() / 1000) + 900 } }),
+      )
+    }
+    return Promise.resolve(
+      json({
+        data: {
+          id: 'legacy-1',
+          keypath: 'mem.p_t.u.legacy',
+          value: 'old note',
+          provenance: {
+            deepAgent: {
+              namespace: 'p/t',
+              principal: { user: 'u' },
+              classification: 'TENANT',
+              provenance: 'observed-from-source',
+              importance: 0.5,
+              metadata: {},
+              writtenAt: '2026-01-01T00:00:00Z',
+            },
+          },
+        },
+      }),
+    )
+  }) as typeof fetch
+
+  const store = new RememberNinjaStore({
+    url: 'https://api.remember.ninja',
+    apiKey: 'rk_test',
+    workspaceId: 'ws_1',
+    enabled: true,
+    fetchImpl: legacyFetch,
+  })
+
+  const record = await store.read({ namespace: 'p/t', id: 'legacy-1' })
+  assert.equal(record?.source, 'untrusted-derived')
+  assert.equal(record?.tainted, true)
+})
