@@ -1,8 +1,21 @@
 # deep.agent
 
-A **reusable, self-improving agent with server-side memory and shared-SSO data separation** — the agentic core every UnlikeOtherAI product imports instead of rebuilding. One agent runtime, one memory model, one trust/data-separation model, reused across **DeepSignal** (deepsignal.live), **DeepFinance** (deepfinance.live), **Doggen** (buildme.live), **DeepWater** (deepwater.live — its configuration/onboarding chat), **Nessie** (agentic Slack, the core's origin), and future projects — all on the **same SSO**, [Unlike Other Authenticator](https://authentication.unlikeotherai.com).
+A **reusable, self-improving agent with server-side memory and shared-SSO data separation** — the agentic core UnlikeOtherAI products import instead of rebuilding. One agent runtime, one memory model, one trust/data-separation model, all on the **same SSO**, [Unlike Other Authenticator](https://authentication.unlikeotherai.com).
 
-> **Why it exists.** The self-improving agent + private memory + the public-vs-private data wall are the *same* hard things in every product; only the **domain** (tools, data, surfaces) differs. Build the agent **once**, import it everywhere; each product adds only its domain. *(History: this was briefly folded into DeepSignal; it was re-extracted the moment a second, non-DeepSignal consumer — Doggen — appeared. That was always the rule.)*
+### Who actually imports it
+
+Kept honest deliberately — an aspirational adoption list makes other teams assume a shared core exists where it does not.
+
+| Product | Status | How |
+|---|---|---|
+| **DeepTest** (deeptest.live) | **Consumer** | Vendored: full copy at `vendor/deep.agent/`, wired into its pnpm workspace, consumed as `@deep/agent: workspace:*` |
+| **DeepSignal** (deepsignal.live) | **Consumer** | Filesystem link: `"@deep/agent": "link:../../../deep.agent/packages/agent"` — requires this repo as a sibling checkout |
+| **Nessie** | **Ancestor, not a consumer** | This core was lifted *from* Nessie ([EXTRACTION.md](EXTRACTION.md), copy-only, 2026-06-15). Nessie was deliberately left untouched and still runs its own code — it has no `@deep/*` dependency |
+| **Doggen** (buildme.live), **DeepWater**, **DeepFinance** | **Intended, not yet adopted** | No `@deep/*` references today |
+
+**Distribution:** the `@deep/*` packages are `private: true` at version `0.0.0` — there is no registry install. A new consumer chooses **vendoring** (frozen copy in-repo; CI-safe; upgrade by re-copying) or a **filesystem link** (always current; breaks anywhere the sibling checkout is absent). Vendoring is the safer default for anything with its own CI or release builds.
+
+> **Why it exists.** The self-improving agent + private memory + the public-vs-private data wall are the *same* hard things in every product; only the **domain** (tools, data, surfaces) differs. Build the agent **once**, import it everywhere; each product adds only its domain. *(History: the core was lifted from Nessie, then briefly folded into DeepSignal, then re-extracted the moment a second consumer appeared. That was always the rule.)*
 
 ## What you get
 

@@ -10,7 +10,7 @@ The reusable agentic core for UnlikeOtherAI products: one self-improving **agent
 - Memory: [docs/memory.md](docs/memory.md) — remember.ninja, per-principal namespacing.
 - Identity & data separation: [docs/identity-and-data-separation.md](docs/identity-and-data-separation.md) — SSO principals + the gate + the classification wall.
 - Tools & orchestration: [docs/tools.md](docs/tools.md) — sub-agents as tools + governance (propose → approve → act).
-- Usage: [docs/usage.md](docs/usage.md) — import & integrate (DeepSignal, Doggen, Nessie).
+- Usage: [docs/usage.md](docs/usage.md) — import & integrate. **Actual consumers today: DeepTest (vendored), DeepSignal (filesystem link).** Nessie is the ancestor this core was extracted from, not a consumer; see the adoption table in [README.md](README.md).
 - Implementation blueprint: [docs/implementation.md](docs/implementation.md) — what we **port from Nessie** + **patterns from Hermes** (third-party, MIT).
 - Model fusion: [docs/fusion.md](docs/fusion.md) — panel-of-models + judge for high-stakes single-shot quality (the OpenRouter Fusion concept), and when *not* to use it.
 
