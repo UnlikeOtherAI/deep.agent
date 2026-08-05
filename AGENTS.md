@@ -22,6 +22,7 @@ The reusable agentic core for UnlikeOtherAI products: one self-improving **agent
 - **Code ≤ 500 lines/file, docs ≤ 1000.** Split along cohesive seams.
 - **Reusable-first.** Nothing product-specific belongs here. The product's **domain** (its tools, data, objectives, surfaces) lives in the consuming product, supplied through the integration contract.
 - No premature abstraction, minimum complexity, no fallbacks unless required by functionality; diagnose root causes.
+- **Packaging.** Consumers install these packages as pinned git dependencies (`…#<sha>&path:packages/<name>`), so every shipping package keeps two hooks: `prepare` builds it (`dist/` is not committed) and `prepack` runs [scripts/pin-workspace-deps.mjs](scripts/pin-workspace-deps.mjs), which pins internal `workspace:*` deps to the commit being packed — they resolve to nothing outside this workspace. Manifests keep `workspace:*`; only the packed artifact differs. → [docs/usage.md](docs/usage.md#install)
 
 ## Verification
 

@@ -4,9 +4,34 @@ How a product imports and uses deep.agent. The boundary is the **config object**
 
 ## Install
 
+The `@deep/*` packages are `private` at version `0.0.0` — there is no registry to install from. Install a **pinned commit of this repo**, pointing at the package's subdirectory:
+
 ```
-pnpm add @deep/agent          # private registry / workspace dependency
+pnpm add "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/agent"
 ```
+
+That single dependency is normally all you need — `@deep/agent` re-exports everything from `@deep/memory` and `@deep/identity`:
+
+```ts
+import { createAgent, defineTool, z, InMemoryStore, StaticIdentityProvider } from '@deep/agent'
+```
+
+Requirements: read access to this private repo (`git` must be able to clone it — the shorthand `github:UnlikeOtherAI/deep.agent#<sha>&path:packages/agent` also works where git is configured for it), **pnpm**, and **Node ≥ 22**.
+
+**What pnpm does with that spec.** It clones the whole repo at `<sha>` into a temp dir and packs `packages/agent` from it. Two lifecycle hooks make that tarball usable outside this workspace:
+
+- `prepare` (`scripts/build-package.mjs`) compiles the package — `main`/`exports` point at `dist/`, which is not committed. pnpm runs the workspace's prepares in dependency order, so `@deep/memory` and `@deep/identity` are built first.
+- `prepack` (`scripts/pin-workspace-deps.mjs`) rewrites `@deep/agent`'s internal `workspace:*` dependencies into the **same git URL, pinned to the same commit**, pointing at `packages/memory` / `packages/identity`. Outside this monorepo `workspace:*` resolves to nothing, so without this the install fails at resolution. The committed manifests keep `workspace:*` — only the packed artifact differs, which is why the workspace, the `link:` consumer and the vendored copy are unaffected.
+
+**Installing the packages separately.** Only needed if you import `@deep/memory` / `@deep/identity` directly. Use the **identical URL form and commit** for all three — a different form (e.g. `github:` shorthand for one and `git+ssh://` for another) resolves to a *second copy* of the package, and two copies of `@deep/memory` means two `InMemoryStore` classes, the same class-identity trap as two zod installs:
+
+```
+pnpm add "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/agent" \
+         "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/memory" \
+         "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/identity"
+```
+
+**Upgrading** is a new `<sha>` in the spec — the pinned internal dependencies move with it, because they are rewritten at pack time from the commit you asked for.
 
 ## Create an agent
 
