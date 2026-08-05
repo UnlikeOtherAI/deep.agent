@@ -13,7 +13,15 @@ Kept honest deliberately — an aspirational adoption list makes other teams ass
 | **Nessie** | **Ancestor, not a consumer** | This core was lifted *from* Nessie ([EXTRACTION.md](EXTRACTION.md), copy-only, 2026-06-15). Nessie was deliberately left untouched and still runs its own code — it has no `@deep/*` dependency |
 | **Doggen** (buildme.live), **DeepWater**, **DeepFinance** | **Intended, not yet adopted** | No `@deep/*` references today |
 
-**Distribution:** the `@deep/*` packages are `private: true` at version `0.0.0` — there is no registry install. A new consumer chooses **vendoring** (frozen copy in-repo; CI-safe; upgrade by re-copying) or a **filesystem link** (always current; breaks anywhere the sibling checkout is absent). Vendoring is the safer default for anything with its own CI or release builds.
+**Distribution:** the `@deep/*` packages are `private: true` at version `0.0.0` — there is no registry install. Three mechanisms:
+
+| Mechanism | How a consumer declares it | When |
+|---|---|---|
+| **GitHub dependency** — the default | `pnpm add "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/agent"` | anything with its own CI or release build: pinned to one commit, no sibling checkout, nothing to re-sync |
+| **Vendoring** | frozen copy at `vendor/deep.agent/`, wired into the consumer's pnpm workspace | air-gapped builds, or a consumer that must patch the core |
+| **Filesystem link** | `"@deep/agent": "link:../../deep.agent/packages/agent"` | hacking on both repos at once; breaks anywhere the sibling checkout is absent |
+
+The GitHub dependency needs nothing else: pnpm clones the repo, `prepare` builds the package, and `prepack` pins `@deep/memory` + `@deep/identity` to the **same commit**, so they install alongside it (and `@deep/agent` re-exports both). Requires read access to this private repo and Node ≥ 22. → [docs/usage.md](docs/usage.md#install)
 
 > **Why it exists.** The self-improving agent + private memory + the public-vs-private data wall are the *same* hard things in every product; only the **domain** (tools, data, surfaces) differs. Build the agent **once**, import it everywhere; each product adds only its domain. *(History: the core was lifted from Nessie, then briefly folded into DeepSignal, then re-extracted the moment a second consumer appeared. That was always the rule.)*
 
