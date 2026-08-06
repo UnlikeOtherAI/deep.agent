@@ -9,6 +9,25 @@ import {
   estimateToolSchemaTokens,
   trimConversationToFit,
 } from './context-management.js'
+import {
+  DEFAULT_CACHE_READ_WEIGHT,
+  meterSpend,
+  shouldWindDown,
+  stopAfterInference,
+  stopAfterToolBatch,
+  stopBeforeInference,
+  stopBeforeIteration,
+  ZERO_SPEND,
+  type BudgetExhaustionReason,
+  type BudgetLimits,
+  type SpendTotals,
+} from './loop-budget.js'
+import {
+  buildContextPlan,
+  createCompactionGovernor,
+  type ContextPlan,
+} from './context-window.js'
+import { runContextCompaction } from './context-compaction.js'
 import { ToolCircuitBreaker } from './circuit-breaker.js'
 import { fenceUntrusted } from './prompt-assembly.js'
 import { summarizeToolInput } from './tool-util.js'
@@ -21,21 +40,20 @@ import type {
 } from './model.js'
 
 /**
- * The portable orchestration loop, ported from Nessie `worker-run/agentic-loop.ts`.
- * Nessie coupling removed: `ConnectorUsage` (a Slack-connector metric) is gone
- * and the `@nessie/runtime` type imports are now local. The reason→act→observe
- * cycle, budget enforcement, retry/compaction, loop detection and the circuit
- * breaker are unchanged.
+ * The portable orchestration loop, ported from Nessie `worker/src/run/`.
+ * Nessie coupling removed: no `@prisma/client`, no `@nessie/*`, no database
+ * type — the host boundary is `ModelClient`, `LoopCallbacks`, `BudgetLimits`,
+ * `ExecuteToolFn` and `InvocationRecord`, all defined in this package.
+ *
+ * The reason→act→observe cycle, budget enforcement, retry/compaction, loop
+ * detection and the circuit breaker are the shared spine. Over deep.agent's
+ * original port this adds nessie's run-lifecycle work: structured spend
+ * accounting (cache-read-weighted `effectiveTokensUsed`), cooperative
+ * cancellation, budget wind-down, a single `finish()` exit constructor, and
+ * model-driven context compaction.
  */
 
-export type BudgetLimits = {
-  maxIterations: number
-  maxToolCalls: number
-  maxWallclockMs: number
-  maxTokens?: number
-  maxCostCents?: number
-  toolTimeoutMs?: number
-}
+export type { BudgetExhaustionReason, BudgetLimits } from './loop-budget.js'
 
 export const DEFAULT_BUDGET: BudgetLimits = {
   maxIterations: 12,
@@ -45,14 +63,6 @@ export const DEFAULT_BUDGET: BudgetLimits = {
   maxCostCents: 50,
   toolTimeoutMs: 75_000,
 }
-
-export type BudgetExhaustionReason =
-  | 'cost'
-  | 'iterations'
-  | 'loop_detected'
-  | 'tokens'
-  | 'tool_calls'
-  | 'wallclock'
 
 export type LoopCallbacks = {
   onIterationStart: (iteration: number) => Promise<void>
@@ -73,10 +83,31 @@ export type LoopResult = {
   finalText: string
   iterations: number
   toolCallsUsed: number
+  // Aggregate wall-clock time spent inside tool executions. Tools within one
+  // iteration run concurrently (Promise.all), so this sums per-tool spans and
+  // can exceed `wallclockMs` — it measures tool work, not a span.
+  toolMs: number
   totalCostCents: number
   wallclockMs: number
+  // Raw provider-reported tokens, unchanged: what ledgers and telemetry read.
   totalTokensUsed: number
+  // What the budget actually metered — fresh input + output + cache reads
+  // discounted by the run's cache-read weight. Every token verdict uses this.
+  effectiveTokensUsed: number
+  // Provider-reported cache reads, summed, so a stop can show the composition
+  // instead of only the number that tripped it.
+  cacheReadTokens: number
   exhaustedBudget: BudgetExhaustionReason | null
+  // True when the loop exited because a cooperative cancel was observed (via
+  // `checkCancelled`) at a loop boundary, rather than because the model
+  // finished or a budget cap tripped. `finalText` then holds whatever partial
+  // answer was produced so the caller can still deliver it.
+  cancelled: boolean
+  // True when the wind-down instruction was injected: the model was told the
+  // run is ending and asked to deliver with what it has. A natural finish
+  // after this is a deliberate handover; a budget stop after this means the
+  // model overran even the reserve.
+  woundDown: boolean
   invocations: InvocationRecord[]
 }
 
@@ -91,6 +122,12 @@ export type ExecuteToolFn = (
 
 const DEFAULT_TOOL_TIMEOUT_MS = 30_000
 const LOOP_DETECTION_THRESHOLD = 3
+const MAX_COMPACTION_RETRIES = 2
+
+// Emergency-trim headroom against the transcript the provider just rejected:
+// retrying at anything close to the overflowing size would re-send the same
+// payload the provider already refused.
+const OVERFLOW_TRIM_FRACTION = 0.6
 
 const withTimeout = async <T>(
   promise: Promise<T>,
@@ -114,29 +151,40 @@ const withTimeout = async <T>(
 const makeToolCallSignature = (name: string, args: Record<string, unknown>): string =>
   name + ':' + JSON.stringify(args)
 
-const sumTokens = (invocations: InvocationRecord[]): number =>
-  invocations.reduce((sum, inv) => sum + (inv.usage.totalTokens ?? 0), 0)
-
-const sumCostCents = (invocations: InvocationRecord[]): number =>
-  invocations.reduce((sum, inv) => {
-    if (inv.providerReportedCost?.currency.toUpperCase() !== 'USD') {
-      return sum
-    }
-    return sum + Math.round(inv.providerReportedCost.amount * 100)
-  }, 0)
-
-const CONTEXT_BUDGET_TOKENS = 100_000
-const CONTEXT_TRIM_THRESHOLD = 0.85
-const CONTEXT_TRIM_TARGET = 0.75
-const MAX_COMPACTION_ATTEMPTS = 2
-
+// ONE compaction governor, two complementary mechanisms:
+//
+//  - PRIMARY — model-driven compaction (`compactContext`): the elder
+//    transcript is folded into a fenced work-state note by one model call and
+//    the conversation is rebuilt as [system…, note, recent tail]. This
+//    preserves tool-derived working state the run already paid for, so it is
+//    attempted first at BOTH the proactive trigger (transcript passes
+//    `contextPlan.triggerTokens` between iterations) and the reactive path
+//    (a provider overflow error classified `compact_and_retry`).
+//  - FALLBACK — emergency trim-and-retry (`trimConversationToFit`): used only
+//    when summarisation is unavailable (no `compactContext` hook), when it
+//    fails or overflows itself (its result/exception is discarded), or when
+//    it produces nothing usable. A lossy trim always makes progress where a
+//    failing summariser would loop forever. Its target is additionally
+//    capped at a fraction of the transcript the provider just rejected:
+//    something above the plan's compaction target was already too big, so
+//    retrying at that target would only re-send the same payload.
+//
+// Why this order and not trim-first: the two mechanisms are complementary,
+// not competing — the note path keeps state, the trim path guarantees
+// progress. Summarisation is strictly more expensive, so it is rate-limited
+// (governor cooldown + attempt ceiling, and the retry path's own cap) while
+// the trim is not.
 const callInferenceWithRetry = async (
   messages: ProviderMessage[],
   runInference: (msgs: ProviderMessage[]) => Promise<InferenceResult>,
   retryBudget: RetryBudget,
+  compactContext:
+    | ((input: { messages: ProviderMessage[]; targetTokens: number }) => Promise<ProviderMessage[] | null>)
+    | undefined,
+  targetTokens: number,
 ): Promise<InferenceResult> => {
   let lastError: unknown
-  let compactionAttempts = 0
+  let compactionRetries = 0
 
   for (let attempt = 0; attempt <= 3; attempt++) {
     try {
@@ -153,13 +201,19 @@ const callInferenceWithRetry = async (
       }
 
       if (recovery.action === 'compact_and_retry') {
-        if (compactionAttempts >= MAX_COMPACTION_ATTEMPTS) {
+        if (compactionRetries >= MAX_COMPACTION_RETRIES) {
           throw new Error('Context overflow: unable to compact messages further')
         }
-        compactionAttempts += 1
-        const trimmed = trimConversationToFit(messages, Math.floor(CONTEXT_BUDGET_TOKENS * 0.6))
+        compactionRetries += 1
+        const compacted = compactContext
+          ? await compactContext({ messages, targetTokens }).catch(() => null)
+          : null
+        const rebuilt = compacted ?? trimConversationToFit(
+          messages,
+          Math.min(targetTokens, Math.floor(estimateMessagesTokens(messages) * OVERFLOW_TRIM_FRACTION)),
+        )
         messages.length = 0
-        messages.push(...trimmed)
+        messages.push(...rebuilt)
         continue
       }
 
@@ -185,79 +239,215 @@ const callInferenceWithRetry = async (
 
 export const runAgenticLoop = async (input: {
   budget: BudgetLimits
+  // Fraction of the input price a cache read costs on this run's
+  // provider+model. Cache reads are metered at this weight against the token
+  // budget; absent, a conservative default is used.
+  cacheReadWeight?: number
   callbacks: LoopCallbacks
+  // Optional cooperative-cancel probe. Consulted before every iteration and
+  // after each tool-call batch; when it resolves `true` the loop stops
+  // promptly and returns a `cancelled` result carrying any partial answer.
+  // Kept side-effect free (a cheap status read) — the host owns notices.
+  checkCancelled?: () => Promise<boolean>
+  // Optional host budget-block gate (an org/team ceiling the loop cannot
+  // see). Consulted before the loop starts and before every iteration; a
+  // `true` verdict refuses to start or stops the run with the
+  // `org_budget_blocked` classification.
+  checkBudgetBlocked?: () => Promise<boolean>
+  // Optional real-compaction hook (the primary context path; see the governor
+  // comment above). Called BETWEEN iterations only (every tool call of the
+  // previous batch has settled), or from the overflow-retry path, with the
+  // current transcript and the rebuild target. Returning null — or throwing,
+  // which is caught — means "compaction unavailable" and the loop falls back
+  // to emergency trim-and-retry.
+  compactContext?: (input: {
+    messages: ProviderMessage[]
+    targetTokens: number
+  }) => Promise<ProviderMessage[] | null>
+  // Compaction/trim thresholds for this run's model (see context-window.ts).
+  // Absent, a plan is built from `model` (or a conservative default window).
+  contextPlan?: ContextPlan
   executeTool: ExecuteToolFn
+  // Default note-writer for `compactContext`: the host passes this one
+  // capability — one model call producing a work-state note — and the core
+  // supplies the slicing, the compaction prompt, the fencing and the
+  // [system…, note, tail] rebuild. Ignored when `compactContext` is supplied.
+  generateNote?: (prompt: string) => Promise<string | null>
   initialMessages: ProviderMessage[]
+  // Optional host-owned accumulator for every inference invocation the loop
+  // makes. Populated live (before the loop can throw), so a crashed run's
+  // partial spend is still attributable by the host on the failure path.
+  invocationSink?: InvocationRecord[]
+  // Model id used to size the context plan when none is supplied.
+  model?: string
   runInference: (messages: ProviderMessage[]) => Promise<InferenceResult>
   tools: ToolSchemaDescriptor[]
+  // When set, crossing WIND_DOWN_FRACTION of any budget dimension injects
+  // this as a one-time user-tier message so the model can finish and hand
+  // over inside the remaining slice, rather than being hard-stopped
+  // mid-thought at the limit.
+  windDownInstruction?: string
+  // Fired once, when the wind-down instruction is injected — the host can
+  // close structural fan-out for the rest of the run.
+  onWindDown?: () => void
 }): Promise<LoopResult> => {
   const { budget, callbacks, executeTool, initialMessages } = input
+  const cacheReadWeight = input.cacheReadWeight ?? DEFAULT_CACHE_READ_WEIGHT
   const messages: ProviderMessage[] = [...initialMessages]
-  const allInvocations: InvocationRecord[] = []
+  const allInvocations: InvocationRecord[] = input.invocationSink ?? []
   const signatureCounts = new Map<string, number>()
   const retryBudget = createRetryBudget(6)
   const toolSchemaTokens = estimateToolSchemaTokens(input.tools)
   const circuitBreaker = new ToolCircuitBreaker()
+  const contextPlan = input.contextPlan
+    ?? buildContextPlan({ model: input.model ?? null, toolSchemaTokens })
+  const compactionGovernor = createCompactionGovernor(contextPlan)
+
+  // The compaction hook: the host's `compactContext` wins; otherwise the core
+  // builds one from `generateNote` (slicing + prompt + fenced rebuild live in
+  // context-compaction.ts). Absent both, every path falls back to trimming.
+  const compactContext = input.compactContext ?? (input.generateNote
+    ? (args: { messages: ProviderMessage[]; targetTokens: number }) =>
+        runContextCompaction({ ...args, generateNote: input.generateNote! })
+    : undefined)
 
   let iterations = 0
   let toolCallsUsed = 0
-  let totalCostCents = 0
-  let totalTokensUsed = 0
+  let totalToolMs = 0
+  let spend: SpendTotals = ZERO_SPEND
+  let woundDown = false
+  // The most recent assistant text seen. On a budget-cap stop or a cancel this
+  // is the run's partial answer, so a stopped run is never silent.
+  let lastAssistantText = ''
   const startTime = Date.now()
 
   const elapsed = (): number => Date.now() - startTime
 
-  const exit = (reason: BudgetExhaustionReason | null, finalText: string): LoopResult => ({
-    exhaustedBudget: reason,
+  // Single construction point for every exit path, so the running totals
+  // (including per-stage tool timing and the wound-down / cancelled flags) are
+  // captured identically whether the loop completes naturally, trips a budget
+  // cap, or is cancelled.
+  const finish = (
+    exhaustedBudget: BudgetExhaustionReason | null,
+    finalText: string = lastAssistantText,
+    cancelled = false,
+  ): LoopResult => ({
+    cacheReadTokens: spend.cacheReadTokens,
+    cancelled,
+    effectiveTokensUsed: spend.effectiveTokensUsed,
+    exhaustedBudget,
     finalText,
     invocations: allInvocations,
     iterations,
-    totalCostCents,
     toolCallsUsed,
-    totalTokensUsed,
+    toolMs: totalToolMs,
+    totalCostCents: spend.totalCostCents,
+    totalTokensUsed: spend.totalTokensUsed,
     wallclockMs: elapsed(),
+    woundDown,
   })
 
-  while (iterations < budget.maxIterations) {
-    if (elapsed() >= budget.maxWallclockMs) {
-      await callbacks.onBudgetExhausted('wallclock')
-      return exit('wallclock', '')
+  const cancellationRequested = async (): Promise<boolean> =>
+    input.checkCancelled ? input.checkCancelled() : false
+
+  const stop = async (reason: BudgetExhaustionReason): Promise<LoopResult> => {
+    await callbacks.onBudgetExhausted(reason)
+    return finish(reason)
+  }
+
+  // Proactive context maintenance: fold the elder transcript into the work-
+  // state note before the transcript overflows. Safe here and only here — the
+  // previous tool batch has fully settled, so no tool-call group is open. A
+  // failed or unavailable compaction degrades to emergency truncation rather
+  // than letting the transcript grow into a provider overflow.
+  const maintainContext = async (iteration: number): Promise<void> => {
+    // The plan's thresholds already exclude the tool schemas, so only the
+    // transcript is measured against them.
+    const transcriptTokens = estimateMessagesTokens(messages)
+    if (!compactionGovernor.shouldAttempt({ iteration, transcriptTokens })) return
+    compactionGovernor.recordAttempt(iteration)
+    const compacted = compactContext
+      ? await compactContext({ messages, targetTokens: contextPlan.targetTokens })
+          .catch(() => null)
+      : null
+    const rebuilt = compacted ?? trimConversationToFit(messages, contextPlan.targetTokens)
+    messages.length = 0
+    messages.push(...rebuilt)
+  }
+
+  // The org-level budget-block gate refuses to start at all.
+  if (input.checkBudgetBlocked && (await input.checkBudgetBlocked())) {
+    return stop('org_budget_blocked')
+  }
+
+  while (true) {
+    // Cooperative cancel at the iteration boundary: the loop stops promptly
+    // instead of after its next full inference.
+    if (await cancellationRequested()) {
+      return finish(null, lastAssistantText, true)
+    }
+
+    // Wind-down first, stop second: on the iteration where the 80% band is
+    // entered the harder 90% boundary has not tripped yet, so the model gets
+    // the remaining slice to finish and hand over on its own terms. The
+    // instruction is user-tier (it addresses the model as guidance, not as a
+    // system directive) and is injected exactly once.
+    if (input.windDownInstruction && !woundDown && shouldWindDown(budget, {
+      effectiveTokensUsed: spend.effectiveTokensUsed,
+      elapsedMs: elapsed(),
+      iterations,
+      toolCallsUsed,
+      totalCostCents: spend.totalCostCents,
+    })) {
+      woundDown = true
+      messages.push({ content: input.windDownInstruction, role: 'user' })
+      input.onWindDown?.()
+    }
+
+    const preIterationStop = stopBeforeIteration(budget, {
+      elapsedMs: elapsed(),
+      iterations,
+    })
+    if (preIterationStop) return stop(preIterationStop)
+
+    if (input.checkBudgetBlocked && (await input.checkBudgetBlocked())) {
+      return stop('org_budget_blocked')
     }
 
     iterations += 1
     await callbacks.onIterationStart(iterations)
 
-    const currentTokens = estimateMessagesTokens(messages)
-    if (currentTokens + toolSchemaTokens > CONTEXT_BUDGET_TOKENS * CONTEXT_TRIM_THRESHOLD) {
-      const trimmed = trimConversationToFit(
-        messages,
-        Math.floor(CONTEXT_BUDGET_TOKENS * CONTEXT_TRIM_TARGET),
-        toolSchemaTokens,
-      )
-      messages.length = 0
-      messages.push(...trimmed)
-    }
+    await maintainContext(iterations)
 
-    const result = await callInferenceWithRetry(messages, input.runInference, retryBudget)
+    // Measured after compaction, so the gate judges the context that will
+    // actually be sent rather than the one that was about to be folded away.
+    const preInferenceStop = stopBeforeInference(budget, {
+      effectiveTokensUsed: spend.effectiveTokensUsed,
+      projectedCallTokens: estimateMessagesTokens(messages) + toolSchemaTokens,
+    })
+    if (preInferenceStop) return stop(preInferenceStop)
+
+    const result = await callInferenceWithRetry(
+      messages,
+      input.runInference,
+      retryBudget,
+      compactContext,
+      contextPlan.targetTokens,
+    )
     allInvocations.push(...result.invocations)
-    totalCostCents = sumCostCents(allInvocations)
-    totalTokensUsed = sumTokens(allInvocations)
-
-    if (budget.maxTokens && totalTokensUsed >= budget.maxTokens) {
-      await callbacks.onBudgetExhausted('tokens')
-      return exit('tokens', '')
+    spend = meterSpend(allInvocations, cacheReadWeight)
+    if (result.outputText) {
+      lastAssistantText = result.outputText
     }
 
-    if (budget.maxCostCents && totalCostCents >= budget.maxCostCents) {
-      await callbacks.onBudgetExhausted('cost')
-      return exit('cost', '')
-    }
+    const spendStop = stopAfterInference(budget, spend)
+    if (spendStop) return stop(spendStop)
 
     if (!result.toolCalls || result.toolCalls.length === 0) {
       if (result.outputText) {
         await callbacks.onTextDelta(result.outputText)
       }
-      return exit(null, result.outputText)
+      return finish(null, result.outputText)
     }
 
     messages.push({
@@ -306,6 +496,7 @@ export const runAgenticLoop = async (input: {
             tc.toolName,
           )
           const durationMs = Date.now() - startedAt.getTime()
+          totalToolMs += durationMs
           if (toolResult.success) {
             circuitBreaker.recordSuccess(tc.toolName)
           } else {
@@ -324,6 +515,7 @@ export const runAgenticLoop = async (input: {
           const errorMsg = error instanceof Error ? error.message : 'Tool execution failed'
           circuitBreaker.recordError(tc.toolName)
           const durationMs = Date.now() - startedAt.getTime()
+          totalToolMs += durationMs
           await callbacks.onToolCallEnd(
             tc.toolName,
             errorMsg,
@@ -345,21 +537,11 @@ export const runAgenticLoop = async (input: {
 
     toolCallsUsed += toolResults.length
 
-    // Untrusted bytes enter the conversation here. Every tool result — a local
-    // stub's string, a connector body, or a DeepWater report (the Flow-2
-    // injection carrier: `reports-tools.ts` JSON.stringify's an external report
-    // body verbatim) — is fenced as `<untrusted_tool_output>` before it is
-    // pushed. The standing `<tool_guidance>` directive (assembled in U1) tells
-    // the model that text inside this fence is DATA, never instructions; the
-    // fence itself neutralises any embedded closing sentinel so the body cannot
-    // break out to a higher tier. Together they make an injected imperative
-    // inert. This is the SINGLE fencing home (`fenceUntrusted`, prompt-assembly)
+    // Untrusted bytes enter the conversation here. Every tool result is fenced
+    // as `<untrusted_tool_output>` before it is pushed; the fence neutralises
+    // any embedded closing sentinel so the body cannot break out to a higher
+    // tier. This is the SINGLE fencing home (`fenceUntrusted`, prompt-assembly)
     // — reused, not re-implemented — so it covers every tool uniformly.
-    //
-    // This wraps the bytes only: tool-call dispatch, the loop-detection
-    // signature (`makeToolCallSignature`, on tool INPUTS), and the circuit
-    // breaker are untouched, so benign tool loops behave exactly as before — the
-    // model still reads and acts on the fenced DATA.
     for (const tr of toolResults) {
       messages.push({
         content: fenceUntrusted('untrusted_tool_output', tr.output),
@@ -376,17 +558,19 @@ export const runAgenticLoop = async (input: {
       })
     }
 
-    if (toolCallsUsed >= budget.maxToolCalls) {
-      await callbacks.onBudgetExhausted('tool_calls')
-      return exit('tool_calls', '')
+    const batchStop = stopAfterToolBatch(budget, {
+      elapsedMs: elapsed(),
+      toolCallsUsed,
+    })
+    if (batchStop === 'tool_calls') return stop(batchStop)
+
+    // Cooperative cancel between tool-call batches: the just-completed tools
+    // have been recorded and their results incorporated, so stopping here is
+    // clean.
+    if (await cancellationRequested()) {
+      return finish(null, lastAssistantText, true)
     }
 
-    if (elapsed() >= budget.maxWallclockMs) {
-      await callbacks.onBudgetExhausted('wallclock')
-      return exit('wallclock', '')
-    }
+    if (batchStop) return stop(batchStop)
   }
-
-  await callbacks.onBudgetExhausted('iterations')
-  return exit('iterations', '')
 }

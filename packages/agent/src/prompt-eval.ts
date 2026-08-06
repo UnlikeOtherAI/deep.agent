@@ -26,6 +26,7 @@
  */
 
 import { DEFAULT_BUDGET, runAgenticLoop, type LoopResult } from './agentic-loop.js'
+import type { ContextPlan } from './context-window.js'
 import type {
   InferenceResult,
   InvocationRecord,
@@ -133,6 +134,11 @@ export const runEval = async (input: {
   script: readonly StubTurn[]
   tools: readonly StubTool[]
   userInput?: string
+  // Optional compaction exercise: a stub note-writer (still no LLM — the test
+  // supplies the exact note text) plus a small context plan so the loop's
+  // proactive compaction fires. Used by the compaction fencing case.
+  generateNote?: (prompt: string) => Promise<string | null>
+  contextPlan?: ContextPlan
 }): Promise<EvalRun> => {
   const model = new ScriptedStubModel(input.script)
   const dispatched: DispatchedCall[] = []
@@ -171,6 +177,8 @@ export const runEval = async (input: {
     ],
     runInference: (messages) => model.run({ messages }),
     tools: schemas,
+    ...(input.generateNote ? { generateNote: input.generateNote } : {}),
+    ...(input.contextPlan ? { contextPlan: input.contextPlan } : {}),
   })
 
   return { result, dispatched, seenMessages: model.seenMessages }

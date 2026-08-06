@@ -30,7 +30,7 @@ export const estimateMessageTokens = (msg: ProviderMessage): number => {
 export const estimateMessagesTokens = (messages: ProviderMessage[]): number =>
   messages.reduce((sum, msg) => sum + estimateMessageTokens(msg), 0)
 
-const groupMessages = (messages: ProviderMessage[]): ProviderMessage[][] => {
+export const groupMessages = (messages: ProviderMessage[]): ProviderMessage[][] => {
   const groups: ProviderMessage[][] = []
   let i = 0
 
@@ -67,7 +67,7 @@ export const trimConversationToFit = (
 ): ProviderMessage[] => {
   const effectiveBudget = maxTokens - toolSchemaTokens
   if (estimateMessagesTokens(messages) <= effectiveBudget) {
-    return messages
+    return [...messages]
   }
 
   const groups = groupMessages(messages)
