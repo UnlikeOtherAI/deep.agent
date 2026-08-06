@@ -77,6 +77,7 @@ export {
   classifyError,
   resolveRecovery,
   createRetryBudget,
+  userMessageForFailureReason,
   type FailoverReason,
   type RecoveryStrategy,
   type RetryBudget,
@@ -94,6 +95,11 @@ export {
   summarizeToolInput,
   truncate,
   truncateToolResult,
+  hashJsonValue,
+  stableJsonStringify,
+  MAX_PREVIEW_LENGTH,
+  MAX_RAW_BODY_CHARS,
+  MAX_TOOL_RESULT_CHARS,
 } from './tool-util.js'
 
 export {
