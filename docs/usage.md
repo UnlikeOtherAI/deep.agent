@@ -108,14 +108,62 @@ await agent.approve({ proposalId, approver })                // green-light → 
 - **Supplies:** `product` id, `sso` config, `memory` credentials, a `gate` policy, its `tools` (domain), optional `objectives`.
 - **Gets:** the self-improving loop, per-principal memory, principal resolution + tenancy, gate + classification enforcement, tool orchestration + governance, the MCP surface.
 
-## Integration status — proven against Nessie
+## Integration status — Nessie is NOT yet a consumer
 
-The **first integration is proven**: **Nessie** consumes `@deep/agent` via a thin **ModelClient adapter** (Nessie's `InferenceService.run` → `@deep/agent`'s `ModelClient`), with `@deep/memory`'s `InMemoryStore` and `@deep/identity`'s `StaticIdentityProvider`. `tsc` build + `node --test` pass; **Nessie's `main` was never touched** (the work lives on the `deep-agent-integration` branch + a `@nessie/deep-agent-bridge` package; see `nessie/docs/deep-agent-integration.md`). The adapter pattern — *wrap your existing model layer as a `ModelClient`* — is how every consumer plugs in. Toward full loop replacement: live inference + usage ledger, `InMemoryStore` → `RememberNinjaStore`, `StaticIdentityProvider` → the SSO-backed provider, and the gate / propose→approve wiring.
+An earlier version of this section claimed the Nessie integration was "proven",
+citing a `deep-agent-integration` branch, a `@nessie/deep-agent-bridge` package, and
+`nessie/docs/deep-agent-integration.md`. **None of those three exist** — verified
+against the Nessie checkout on 2026-08-06 by two independent reviewers. Nessie has no
+`@deep/*` dependency in any manifest and no `@deep/*` import in any tracked source
+file. [README.md](../README.md)'s table — *"Ancestor, not a consumer"* — was the
+accurate one.
+
+The **adapter pattern** the old text described is still the right shape, and is how
+every consumer plugs in: wrap your existing model layer as a `ModelClient`. But it is
+a design, not a delivered integration.
+
+**What a real Nessie migration needs**, from the same review:
+
+- A `ModelClient` / tool / callback **adapter**. Nessie's worker is coupled to
+  `@nessie/runtime`, `@nessie/schemas`, `@nessie/memory`, `@nessie/db` and Prisma —
+  28 of its 31 relevant source files import one of those. The adapter is the project;
+  the port is the easy part.
+- A production **memory** decision. `RememberNinjaStore` throws
+  `RememberNinjaNotWiredError` unless explicitly enabled and its JSON contract is
+  still TODO, so the hosted memory this README calls "the lock-in" cannot yet back a
+  live product. `InMemoryStore` proves types, not persistence.
+- A production **identity** decision — `StaticIdentityProvider` is not a substitute
+  for the SSO-backed provider under real tenancy.
+- CI read access to this private repo plus a pinned-SHA update policy. A sibling
+  `link:` is unsuitable for a live product.
+
+The first safe adoption is a **bounded new execution path behind a feature flag**,
+leaving Nessie's ledger, workflow, cancellation, audit and delivery ownership intact.
+Replacing `worker/src/run` wholesale is the wrong first move.
 
 ## Consumers
 
-- **DeepSignal** (deepsignal.live) — objective-first decision intelligence; tools = its data sub-agents; surfaces = the app + web. Integration: `deepsignal.live/docs/deep-agent.md`.
-- **DeepFinance** (deepfinance.live) — a **configuration** of DeepSignal (finance tools / corpus / brand).
-- **Doggen** (buildme.live) — its own domain over the same agent / memory / SSO / gate.
-- **DeepWater** (deepwater.live) — *also* the research **engine** behind the family; its **configuration / onboarding chat** uses deep.agent to remember each user's preferences + what they're working on.
-- **Nessie** (agentic Slack) — the **origin** of this core; re-implements its agent on deep.agent (dogfooding the extraction).
+[README.md](../README.md) holds the authoritative table; keep the two in step. Summary:
+
+**Actually consuming the core today**
+
+- **DeepTest** (deeptest.live) — vendored: a full copy at `vendor/deep.agent/`, wired
+  into its pnpm workspace as `@deep/agent: workspace:*`.
+- **DeepSignal** (deepsignal.live) — objective-first decision intelligence; tools = its
+  data sub-agents; surfaces = the app + web. Consumed by filesystem `link:`, so it
+  requires this repo as a sibling checkout. Integration:
+  `deepsignal.live/docs/deep-agent.md`.
+
+**Intended, not yet adopted — no `@deep/*` references today**
+
+- **docgen** (buildme.live) — its own domain over the same agent / memory / SSO / gate.
+- **DeepWater** (deepwater.live) — *also* the research **engine** behind the family; its
+  configuration / onboarding chat would use deep.agent to remember each user's
+  preferences and current work.
+- **DeepFinance** (deepfinance.live) — a **configuration** of DeepSignal (finance tools /
+  corpus / brand).
+- **Nessie** (agentic Slack) — the **origin** of this core, and **not a consumer**. A
+  migration is planned (see *Integration status* above), but today Nessie still runs
+  its own agent and has no `@deep/*` dependency. Its only live relationship to this
+  repo is a `deep-agent-crawl` MCP connector over authenticated SSE — a service, not
+  the SDK.
