@@ -23,6 +23,8 @@ Kept honest deliberately — an aspirational adoption list makes other teams ass
 
 The GitHub dependency needs nothing else: pnpm clones the repo, `prepare` builds the package, and `prepack` pins `@deep/memory` + `@deep/identity` to the **same commit**, so they install alongside it (and `@deep/agent` re-exports both). Requires read access to this private repo and Node ≥ 22. → [docs/usage.md](docs/usage.md#install)
 
+**Giving a consumer's CI that read access** — a fine-grained token or a deploy key, held as a repository secret and never written into a workflow file or any tracked file → [docs/ci-access.md](docs/ci-access.md)
+
 > **Why it exists.** The self-improving agent + private memory + the public-vs-private data wall are the *same* hard things in every product; only the **domain** (tools, data, surfaces) differs. Build the agent **once**, import it everywhere; each product adds only its domain. *(History: the core was lifted from Nessie, then briefly folded into DeepSignal, then re-extracted the moment a second consumer appeared. That was always the rule.)*
 
 ## What you get
