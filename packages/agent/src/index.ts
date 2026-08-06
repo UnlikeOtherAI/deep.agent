@@ -44,6 +44,36 @@ export {
   type ExecuteToolFn,
 } from './agentic-loop.js'
 
+export {
+  meterSpend,
+  shouldWindDown,
+  ZERO_SPEND,
+  BUDGET_HEADROOM_FRACTION,
+  WIND_DOWN_FRACTION,
+  DEFAULT_CACHE_READ_WEIGHT,
+  type SpendTotals,
+  type BudgetUsage,
+} from './loop-budget.js'
+
+export {
+  buildContextPlan,
+  contextWindowForModel,
+  createCompactionGovernor,
+  DEFAULT_CONTEXT_WINDOW_TOKENS,
+  type ContextPlan,
+  type CompactionGovernor,
+} from './context-window.js'
+
+export {
+  runContextCompaction,
+  selectCompactionSlice,
+  buildCompactionPrompt,
+  buildCompactedMessages,
+  COMPACTION_NOTE_MARKER,
+  COMPACTION_NOTE_FENCE_TAG,
+  type CompactionSlice,
+} from './context-compaction.js'
+
 // Deterministic injection-eval harness (no LLM, no network) — fixtures + a
 // stub-driven loop runner that proves the loop's injection resistance. Exported
 // so a consuming product (DeepSignal) can reuse the Flow-2 fixtures + the
