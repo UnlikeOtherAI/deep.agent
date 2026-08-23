@@ -7,7 +7,12 @@ import { z } from 'zod'
 
 import { createAgent } from './agent.js'
 import { defineTool } from './tools.js'
-import type { InferenceRequest, InferenceResult, ModelClient } from './model.js'
+import type {
+  InferenceRequest,
+  InferenceResult,
+  InvocationRecord,
+  ModelClient,
+} from './model.js'
 
 /** A static principal (no SSO round-trip in the test). */
 const principal: Principal = {
@@ -308,4 +313,103 @@ test('reject policy makes an over-asserted write fail the run with a clear error
       }),
     /MemoryProvenanceError|cannot be a verified observation|only substantiates/,
   )
+})
+
+test('run result surfaces the loop\'s exact InvocationRecord[] with promptTrace metadata', async () => {
+  // The upstream seam a consumer (e.g. DeepSignal H1) validates against: the
+  // records the internal loop accumulated are handed through verbatim — same
+  // objects, same order — so provider toolCallIds carried in trace metadata
+  // (e.g. `metadata.promptTrace.toolCallIds`) can be reconciled against the
+  // tool calls the loop actually dispatched.
+  const promptTraceOf = (invocationId: string, toolCallIds: string[]) =>
+    ({ promptTrace: { invocationId, toolCallIds } })
+
+  const records: InvocationRecord[] = [
+    { ...invocation('inv-1'), metadata: promptTraceOf('inv-1', ['call-1']) },
+    { ...invocation('inv-2'), metadata: promptTraceOf('inv-2', []) },
+  ]
+
+  class TracingStubModel implements ModelClient {
+    private turn = 0
+
+    run(): Promise<InferenceResult> {
+      this.turn += 1
+      if (this.turn === 1) {
+        return Promise.resolve({
+          outputText: '',
+          toolCalls: [
+            { toolCallId: 'call-1', toolName: 'echo', arguments: { text: 'hello world' } },
+          ],
+          finishReason: 'tool-call',
+          provider: 'stub',
+          model: 'stub-model',
+          requestId: 'req-1',
+          invocations: [records[0]!],
+        })
+      }
+      return Promise.resolve({
+        outputText: 'Done.',
+        toolCalls: [],
+        finishReason: 'stop',
+        provider: 'stub',
+        model: 'stub-model',
+        requestId: 'req-2',
+        invocations: [records[1]!],
+      })
+    }
+  }
+
+  const agent = createAgent({
+    product: 'deeptest',
+    model: new TracingStubModel(),
+    modelName: 'stub-model',
+    memory: new InMemoryStore(),
+    identity: new StaticIdentityProvider(principal),
+    tools: [echoTool],
+  })
+
+  const result = await agent.run({ principal, input: 'Please echo "hello world".' })
+
+  // One invocation per inference turn, in order, and the SAME record objects
+  // the model client reported — no re-wrapping or field-dropping.
+  assert.equal(result.invocations.length, 2)
+  assert.equal(result.invocations[0], records[0])
+  assert.equal(result.invocations[1], records[1])
+
+  // The tool-call turn's promptTrace carries the real provider toolCallId the
+  // loop dispatched, so a consumer can reconcile trace ↔ dispatch.
+  const trace = result.invocations[0]?.metadata?.promptTrace as
+    | { invocationId: string; toolCallIds: string[] }
+    | undefined
+  assert.deepEqual(trace, { invocationId: 'inv-1', toolCallIds: ['call-1'] })
+  assert.equal(result.toolCalls.length, 1)
+  assert.equal(result.toolCalls[0]?.name, 'echo')
+})
+
+test('run result invocations is an empty array when the model reports none', async () => {
+  class SilentModel implements ModelClient {
+    run(): Promise<InferenceResult> {
+      return Promise.resolve({
+        outputText: 'Done.',
+        toolCalls: [],
+        finishReason: 'stop',
+        provider: 'stub',
+        model: 'stub-model',
+        requestId: 'req-1',
+        invocations: [],
+      })
+    }
+  }
+
+  const agent = createAgent({
+    product: 'deeptest',
+    model: new SilentModel(),
+    modelName: 'stub-model',
+    memory: new InMemoryStore(),
+    identity: new StaticIdentityProvider(principal),
+  })
+
+  const result = await agent.run({ principal, input: 'Say hi.' })
+
+  assert.deepEqual(result.invocations, [])
 })
