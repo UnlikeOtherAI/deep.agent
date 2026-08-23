@@ -145,6 +145,19 @@ export class ToolRegistry {
     return this.tools.has(name)
   }
 
+  /**
+   * The code-owned effect classification for a registered tool
+   * (docs/tools.md). This is the ONLY source of an action claim's effect —
+   * never the model's input. `null` for an unregistered (unknown) tool; an
+   * undeclared effect defaults to `'write'` (fail-safe: an unclassified tool
+   * is treated as effectful, not as a benign read).
+   */
+  effectFor(name: string): ToolEffect | null {
+    const tool = this.tools.get(name)
+    if (!tool) return null
+    return tool.effect ?? 'write'
+  }
+
   descriptors(): ToolSchemaDescriptor[] {
     return [...this.tools.values()].map(toDescriptor)
   }
