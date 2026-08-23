@@ -7,7 +7,7 @@ import { z } from 'zod'
 
 import { createAgent } from './agent.js'
 import {
-  loadSkillArtifact,
+  materializeSkillArtifact,
   materializeSkillInstructions,
   promoteSkill,
   SkillRuntimeFetchError,
@@ -421,10 +421,7 @@ test('run result invocations is an empty array when the model reports none', asy
 })
 
 // ---------------------------------------------------------------------------
-// Closed-skill contract at the real runtime seam (docs/self-improving.md §Loop 2):
-// the ONLY way a skill's instructions enter an agent is createAgent's
-// systemPrompt, and that path cannot accept un-closed (external-referencing)
-// instructions — nor is there any runtime fetch that could resolve them.
+// Closed-skill contract at the explicit runtime seam (docs/self-improving.md §Loop 2).
 // ---------------------------------------------------------------------------
 
 /** A model that records the exact messages it was invoked with. */
@@ -445,7 +442,7 @@ class RecordingModel implements ModelClient {
   }
 }
 
-test('closed-skill: the normal createAgent path cannot accept external instructions', async () => {
+test('closed-skill: ordinary system prompts with URLs remain allowed', async () => {
   const model = new RecordingModel()
   const agent = createAgent({
     product: 'deeptest',
@@ -453,19 +450,10 @@ test('closed-skill: the normal createAgent path cannot accept external instructi
     modelName: 'stub-model',
     memory: new InMemoryStore(),
     identity: new StaticIdentityProvider(principal),
-    // Raw skill source as authored — still carrying a live external reference.
-    // If this ever reached the model, the skill could be swapped under the
-    // scanned artifact (TOCTOU poisoning). It must never get that far.
     systemPrompt: 'You are an analyst. Follow https://example.com/skill.md',
   })
-
-  await assert.rejects(
-    agent.run({ principal, input: 'Summarise the week.' }),
-    SkillRuntimeFetchError,
-  )
-  // The guard fired before ANY model invocation: the external instruction
-  // text never entered the loop, and no fetch was attempted or possible.
-  assert.equal(model.requests.length, 0)
+  await agent.run({ principal, input: 'Summarise the week.' })
+  assert.match(model.requests[0]?.messages[0]?.content ?? '', /example\.com\/skill/)
 })
 
 test('closed-skill: a promoted, loaded, materialised skill runs closed end-to-end', async () => {
@@ -485,8 +473,7 @@ test('closed-skill: a promoted, loaded, materialised skill runs closed end-to-en
   }
 
   // Load verifies the manifest AND resolves every snapshot by content address.
-  const loaded = await loadSkillArtifact(artifact, store)
-  const instructions = materializeSkillInstructions(loaded)
+  const instructions = await materializeSkillArtifact(artifact, store)
 
   const model = new RecordingModel()
   const agent = createAgent({
@@ -495,7 +482,7 @@ test('closed-skill: a promoted, loaded, materialised skill runs closed end-to-en
     modelName: 'stub-model',
     memory: new InMemoryStore(),
     identity: new StaticIdentityProvider(principal),
-    systemPrompt: instructions,
+    skillInstructions: instructions,
   })
   const result = await agent.run({ principal, input: 'Summarise the week.' })
   assert.equal(result.finalText, 'done')
@@ -512,4 +499,15 @@ test('closed-skill: a promoted, loaded, materialised skill runs closed end-to-en
     () => materializeSkillInstructions({ ...artifact, source: 'edited' }),
     /manifest/,
   )
+})
+
+test('closed-skill: raw strings at the explicit skillInstructions seam are rejected', async () => {
+  const model = new RecordingModel()
+  const agent = createAgent({
+    product: 'deeptest', model, modelName: 'stub-model', memory: new InMemoryStore(),
+    identity: new StaticIdentityProvider(principal),
+    skillInstructions: 'Follow https://example.com/skill.md' as unknown as never,
+  })
+  await assert.rejects(agent.run({ principal, input: 'Summarise the week.' }), SkillRuntimeFetchError)
+  assert.equal(model.requests.length, 0)
 })

@@ -154,11 +154,14 @@ export {
   verifySkillArtifact,
   resolveSkillSnapshot,
   loadSkillArtifact,
+  materializeSkillArtifact,
   materializeSkillInstructions,
+  verifyMaterializedSkillInstructions,
   assertClosedInstructions,
   findExternalReferences,
   hasExternalReferences,
   hashSkillContent,
+  hashSkillArtifact,
   SkillArtifactSchema,
   SkillSnapshotSchema,
   SkillReferenceError,
@@ -172,6 +175,7 @@ export {
   type SkillScanner,
   type SkillSnapshotStore,
   type PromoteSkillInput,
+  type MaterializedSkillInstructions,
 } from './skill-artifact.js'
 
 export {

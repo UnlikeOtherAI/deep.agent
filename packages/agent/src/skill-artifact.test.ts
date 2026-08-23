@@ -7,6 +7,7 @@ import {
   hasExternalReferences,
   hashSkillContent,
   loadSkillArtifact,
+  materializeSkillArtifact,
   materializeSkillInstructions,
   MAX_SNAPSHOT_BYTES,
   promoteSkill,
@@ -16,6 +17,7 @@ import {
   SkillRuntimeFetchError,
   SkillScanRejectedError,
   verifySkillArtifact,
+  verifyMaterializedSkillInstructions,
   type SkillArtifact,
   type SkillFetcher,
 } from './skill-artifact.js'
@@ -308,4 +310,22 @@ test('materialise fail closed: a tampered artifact cannot be turned into instruc
     () => materializeSkillInstructions({ ...artifact, source: 'edited' }),
     SkillContentMismatchError,
   )
+})
+
+test('sealed materialisation re-verifies the artifact and text at assembly', async () => {
+  const artifact = await promote(
+    'Summarise per https://example.com/style.txt',
+    okFetcher({ 'https://example.com/style.txt': 'lead with the decision' }),
+  )
+  const materialized = await materializeSkillArtifact(artifact, storeFor(artifact))
+  assert.equal(verifyMaterializedSkillInstructions(materialized), materialized)
+
+  const editedText = { ...materialized, text: 'edited after materialisation' }
+  assert.throws(() => verifyMaterializedSkillInstructions(editedText), SkillContentMismatchError)
+
+  const tamperedArtifact = {
+    ...materialized,
+    artifact: { ...artifact, source: 'edited source' },
+  }
+  assert.throws(() => verifyMaterializedSkillInstructions(tamperedArtifact), SkillContentMismatchError)
 })

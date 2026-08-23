@@ -24,6 +24,7 @@ import { assemble } from './prompt-assembly.js'
 import { summarizeToolInput, truncateToolResult } from './tool-util.js'
 import { ToolRegistry, type ToolContext, type ToolDefinition, type ToolEffect } from './tools.js'
 import type { InvocationRecord, ModelClient } from './model.js'
+import type { MaterializedSkillInstructions } from './skill-artifact.js'
 
 /** Optional gate hook (docs/tools.md / identity-and-data-separation.md). */
 export type GatePolicy = {
@@ -56,15 +57,16 @@ export type CreateAgentConfig = {
   /** Budget overrides for the run loop. */
   budget?: Partial<BudgetLimits>
   /**
-   * Optional system prompt prefix — the ONE seam where a promoted skill's
-   * instructions enter the agent. CLOSED-SKILL CONTRACT (docs/self-improving.md
-   * §Loop 2): the text must be closed — inline a promoted skill via
-   * `materializeSkillInstructions(loadSkillArtifact(…))`, never raw source.
-   * An external http(s) reference here throws `SkillRuntimeFetchError` at
-   * prompt assembly; this package has no runtime code path that could
-   * resolve one.
+   * Optional system prompt prefix. This remains ordinary product text; URLs are
+   * allowed because they are not promoted-skill instruction references.
    */
   systemPrompt?: string
+  /**
+   * Optional closed promoted-skill instructions. Unlike `systemPrompt`, this
+   * accepts only the opaque `materializeSkillArtifact` output and is reverified
+   * by prompt assembly before the model sees it.
+   */
+  skillInstructions?: MaterializedSkillInstructions
 }
 
 /**
@@ -223,6 +225,7 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
     const { messages } = assemble({
       systemPrompt: config.systemPrompt,
       objective: input.objective,
+      skillInstructions: config.skillInstructions,
       recalled,
       userInput: input.input,
     })

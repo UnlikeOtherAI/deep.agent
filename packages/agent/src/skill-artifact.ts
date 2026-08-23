@@ -38,12 +38,17 @@ import { z } from 'zod'
  *     + snapshot resolution BY CONTENT ADDRESS ({@link resolveSkillSnapshot},
  *     no fetcher) + materialisation of fully-inlined, closed instructions
  *     ({@link materializeSkillInstructions}).
- *  3. Run — the only way a skill's instructions enter an agent in this
- *     package is `createAgent({ systemPrompt })`, and that seam is guarded:
- *     `assemble` rejects any trusted instruction text that still references
- *     an external URL ({@link assertClosedInstructions}). Raw skill source
- *     therefore CANNOT reach the model; only the output of
- *     {@link materializeSkillInstructions} (closed by construction) can.
+ *  3. Run — a skill's instructions enter an agent ONLY as a
+ *     {@link MaterializedSkillInstructions} value (the optional
+ *     `skillInstructions` input at `createAgent`/`assemble`). That opaque,
+ *     structured value is producible ONLY by
+ *     {@link materializeSkillArtifact} (verify + inline + seal); a raw
+ *     string cannot satisfy the type or its runtime brand, and the value
+ *     re-verifies its carried artifact/content hashes at assembly. Generic
+ *     prompt fields (`systemPrompt`, `RunInput.objective`) are ordinary
+ *     product/user text and are NOT guarded — a URL there is legitimate
+ *     (a task can be "fetch this URL"); it is not a promoted-skill
+ *     instruction seam.
  */
 
 /** Scheme pattern used to detect external references in skill source. */
@@ -67,6 +72,15 @@ export class SkillScanRejectedError extends Error {}
 /** Content-address of a body: the artifact records this, runtime verifies against it. */
 export const hashSkillContent = (body: string): string =>
   createHash('sha256').update(body, 'utf8').digest('hex')
+
+/** Stable hash of the verified artifact manifest, rechecked at prompt assembly. */
+export const hashSkillArtifact = (artifact: SkillArtifact): string => {
+  const snapshots = Object.entries(artifact.manifest.snapshots)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([url, hash]) => `${url}\n${hash}`)
+    .join('\n')
+  return hashSkillContent(`${artifact.manifest.sourceHash}\n${snapshots}`)
+}
 
 /** Every external http(s) URL referenced in the skill source (deduped, order-preserved). */
 export const findExternalReferences = (source: string): readonly string[] => {
@@ -285,11 +299,9 @@ export const resolveSkillSnapshot = async (
  * delimited and labelled by content address — the hash, not the network, is
  * the source of truth. The authored URL and finalUrl stay in the artifact's
  * structured snapshots for audit; the instruction text carries no live
- * reference, so the result passes {@link assertClosedInstructions} by
- * construction and is the only skill text the `createAgent` system-prompt
- * seam will accept. A source reference with no bound snapshot (tampering
- * that survived nothing else) leaves a URL behind and fails the guard —
- * fail closed, as always.
+ * reference, so the result is closed by construction. A source reference
+ * with no bound snapshot (tampering that survived nothing else) leaves a URL
+ * behind and is rejected here — fail closed, as always.
  */
 export const materializeSkillInstructions = (
   artifact: SkillArtifact,
@@ -305,6 +317,114 @@ export const materializeSkillInstructions = (
     instructions = instructions.split(snapshot.url).join(inlined)
   }
   return assertClosedInstructions(instructions)
+}
+
+/**
+ * An opaque, sealed, closed skill-instruction value — the ONLY shape the
+ * `createAgent`/`assemble` `skillInstructions` seam accepts. It is
+ * producible exclusively by {@link materializeSkillArtifact}: the private
+ * brand field is not exported, so a raw string (or an object literal) can
+ * satisfy neither the compile-time type nor the runtime brand check.
+ *
+ * The value carries its own integrity hashes — the source hash of the
+ * artifact it was materialised from and the hash of the materialised text —
+ * so assembly RE-VERIFIES the payload before inserting it: a value whose
+ * text was edited after materialisation (or that embeds an external
+ * reference) is rejected at the seam.
+ */
+const materializedBrand: unique symbol = Symbol('materialized-skill-instructions')
+export type MaterializedSkillInstructions = {
+  readonly [materializedBrand]: true
+  /** The verified source/snapshot artifact, retained solely for assembly re-verification. */
+  readonly artifact: SkillArtifact
+  /** SHA-256 of the artifact's canonical manifest binding. */
+  readonly artifactHash: string
+  /** SHA-256 of `text` — re-checked at assembly (tamper-evidence). */
+  readonly contentHash: string
+  /** The closed, fully-inlined instruction text. */
+  readonly text: string
+}
+
+/**
+ * Load + verify + materialise in one step, then SEAL the result: verify the
+ * artifact's manifest, resolve every snapshot by content address (never a
+ * fetch), inline them, and wrap the closed text in a branded
+ * {@link MaterializedSkillInstructions} carrying both content-addresses.
+ * This is the only producer of that type; products pass the result to
+ * `createAgent({ skillInstructions })` (or `assemble`) and nothing else can
+ * reach that seam.
+ */
+export const materializeSkillArtifact = async (
+  artifact: SkillArtifact,
+  store: SkillSnapshotStore,
+): Promise<MaterializedSkillInstructions> => {
+  const loaded = await loadSkillArtifact(artifact, store)
+  const text = materializeSkillInstructions(loaded)
+  return {
+    [materializedBrand]: true,
+    artifact: loaded,
+    artifactHash: hashSkillArtifact(loaded),
+    contentHash: hashSkillContent(text),
+    text,
+  }
+}
+
+/**
+ * Runtime check at the assembly seam: accept only a genuine
+ * {@link MaterializedSkillInstructions} — branded (so a raw string or plain
+ * object literal fails), hash-bound (re-verify the carried content hash
+ * against the text), and closed (no surviving external reference). Any drift
+ * is a hard error, never a fetch.
+ */
+export const verifyMaterializedSkillInstructions = (
+  value: unknown,
+): MaterializedSkillInstructions => {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    (value as { readonly [materializedBrand]?: unknown })[materializedBrand] !== true
+  ) {
+    throw new SkillRuntimeFetchError(
+      'skillInstructions must be produced by materializeSkillArtifact (load + verify + materialise); raw strings and ad-hoc objects are not accepted',
+    )
+  }
+  const parsed = z
+    .object({
+      artifact: SkillArtifactSchema,
+      artifactHash: z.string().regex(/^[0-9a-f]{64}$/),
+      contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+      text: z.string(),
+    })
+    .safeParse(value)
+  if (!parsed.success) {
+    throw new SkillRuntimeFetchError(
+      'skillInstructions must be produced by materializeSkillArtifact (load + verify + materialise); raw strings and ad-hoc objects are not accepted',
+    )
+  }
+  const { artifact, artifactHash, contentHash, text } = parsed.data
+  const verifiedArtifact = verifySkillArtifact(artifact)
+  if (hashSkillArtifact(verifiedArtifact) !== artifactHash) {
+    throw new SkillContentMismatchError(
+      'materialized skill instructions do not match their artifact hash (tampered after materialisation)',
+    )
+  }
+  const rematerialized = materializeSkillInstructions(verifiedArtifact)
+  if (rematerialized !== text) {
+    throw new SkillContentMismatchError(
+      'materialized skill instructions do not match their verified artifact (tampered after materialisation)',
+    )
+  }
+  if (hashSkillContent(text) !== contentHash) {
+    throw new SkillContentMismatchError(
+      'materialized skill instructions do not match their content hash (tampered after materialisation)',
+    )
+  }
+  if (hasExternalReferences(text)) {
+    throw new SkillRuntimeFetchError(
+      'materialized skill instructions still reference an external URL — closed artifacts never do',
+    )
+  }
+  return value as MaterializedSkillInstructions
 }
 
 /**
@@ -328,15 +448,13 @@ export const loadSkillArtifact = async (
 }
 
 /**
- * The closed-skill guard, enforced at the ONE runtime seam where skill
- * instructions can enter an agent in this package: `assemble` (the single
- * prompt-assembly home, called by `createAgent`) applies it to every trusted
- * instruction part — the product's `systemPrompt` (where a promoted skill's
- * materialised instructions are inlined) and the per-run `objective`. Any
- * surviving external http(s) reference is a violation: raw skill source can
- * never reach the model, and there is no code path in this package that
- * resolves such a reference at runtime. Materialise via
- * {@link materializeSkillInstructions} first.
+ * The internal closed-text check: rejects instruction text that still
+ * references an external http(s) URL. Applied ONLY inside this module
+ * (materialisation) and by {@link verifyMaterializedSkillInstructions} — it
+ * is deliberately NOT applied to generic prompt fields (`systemPrompt`,
+ * `RunInput.objective`): those are ordinary product/user inputs where a URL
+ * is legitimate (a task can be "summarise https://…"), not a promoted-skill
+ * instruction seam.
  */
 export const assertClosedInstructions = (instructions: string): string => {
   const references = findExternalReferences(instructions)
