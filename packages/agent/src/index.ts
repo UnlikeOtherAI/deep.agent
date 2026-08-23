@@ -153,6 +153,8 @@ export {
   promoteSkill,
   verifySkillArtifact,
   resolveSkillSnapshot,
+  loadSkillArtifact,
+  materializeSkillInstructions,
   assertClosedInstructions,
   findExternalReferences,
   hasExternalReferences,

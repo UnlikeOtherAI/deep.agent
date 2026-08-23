@@ -24,6 +24,7 @@
 import type { MemoryRecord } from '@deep/memory'
 
 import type { ProviderMessage } from './model.js'
+import { assertClosedInstructions } from './skill-artifact.js'
 
 /**
  * Hard cap on the number of characters of a single recalled record's content
@@ -41,9 +42,16 @@ export const MAX_RECALL_CHARS_TOTAL = 8_000
 
 /** Inputs to {@link assemble}. Mirrors the seam at `agent.ts:145-159`. */
 export type AssembleParts = {
-  /** The product-supplied persona / role prompt (the DI seam). */
+  /**
+   * The product-supplied persona / role prompt (the DI seam) — and the ONE
+   * place a promoted skill's instructions enter the agent
+   * (docs/self-improving.md §Loop 2). CLOSED-SKILL CONTRACT: trusted
+   * instruction text may not reference external URLs; inline a promoted
+   * skill via `materializeSkillInstructions(loadSkillArtifact(…))`, never as
+   * raw source. An external reference here throws `SkillRuntimeFetchError`.
+   */
   systemPrompt?: string
-  /** What this principal is trying to do, this run. */
+  /** What this principal is trying to do, this run. Same closed rule. */
   objective?: string
   /** Memory recalled for this principal (already capped at MAX_RECALL). */
   recalled: readonly MemoryRecord[]
@@ -307,9 +315,18 @@ const buildRecalledBody = (recalled: readonly MemoryRecord[]): string | null => 
 /** Build the sectioned system message body from the trusted parts. */
 const buildSystemBody = (parts: AssembleParts): string => {
   const sections: string[] = []
-  const role = parts.systemPrompt?.trim()
+  // Closed-skill guard (docs/self-improving.md §Loop 2): trusted instruction
+  // tiers are assembled exactly once, here — so this is the single seam where
+  // raw skill source (still carrying external references) could reach the
+  // model, and the single place the guard has to run. Untrusted content
+  // (recalled memory, tool output) is fenced as data and excluded by design.
+  const role = parts.systemPrompt
+    ? assertClosedInstructions(parts.systemPrompt).trim()
+    : undefined
   if (role) sections.push(`<role>\n${role}\n</role>`)
-  const objective = parts.objective?.trim()
+  const objective = parts.objective
+    ? assertClosedInstructions(parts.objective).trim()
+    : undefined
   if (objective) sections.push(`<objective>\n${objective}\n</objective>`)
   sections.push(`<tool_guidance>\n${TOOL_GUIDANCE}\n</tool_guidance>`)
   sections.push(`<output_format>\n${OUTPUT_FORMAT}\n</output_format>`)

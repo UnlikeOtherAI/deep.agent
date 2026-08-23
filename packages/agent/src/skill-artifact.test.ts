@@ -6,6 +6,8 @@ import {
   findExternalReferences,
   hasExternalReferences,
   hashSkillContent,
+  loadSkillArtifact,
+  materializeSkillInstructions,
   MAX_SNAPSHOT_BYTES,
   promoteSkill,
   resolveSkillSnapshot,
@@ -232,4 +234,78 @@ test('classification label is preserved on the artifact', async () => {
     fetcher: okFetcher({}),
   })
   assert.equal(artifact.classification, 'TENANT')
+})
+
+/** A store pre-populated with an artifact's snapshots (keyed by content address). */
+const storeFor = (artifact: SkillArtifact) => ({
+  get: (hash: string) => {
+    const snapshot = artifact.snapshots.find((s) => s.hash === hash)
+    return Promise.resolve(snapshot ? { body: snapshot.body } : undefined)
+  },
+})
+
+test('load seam: a verified artifact with resolvable snapshots loads intact', async () => {
+  const artifact = await promote(
+    'Follow https://example.com/a.txt',
+    okFetcher({ 'https://example.com/a.txt': 'alpha' }),
+  )
+  const loaded = await loadSkillArtifact(artifact, storeFor(artifact))
+  assert.deepEqual(loaded, artifact)
+})
+
+test('load seam fail closed: a snapshot missing from the store is a hard error', async () => {
+  const artifact = await promote(
+    'Follow https://example.com/a.txt',
+    okFetcher({ 'https://example.com/a.txt': 'alpha' }),
+  )
+  await assert.rejects(
+    loadSkillArtifact(artifact, { get: () => Promise.resolve(undefined) }),
+    SkillReferenceError,
+  )
+})
+
+test('load seam fail closed: tampered bytes fail verification before any store read', async () => {
+  const artifact = await promote(
+    'Follow https://example.com/a.txt',
+    okFetcher({ 'https://example.com/a.txt': 'alpha' }),
+  )
+  const [original] = artifact.snapshots
+  assert.ok(original)
+  const tampered: SkillArtifact = {
+    ...artifact,
+    snapshots: [{ ...original, body: 'poisoned' }],
+  }
+  let storeReads = 0
+  await assert.rejects(
+    loadSkillArtifact(tampered, {
+      get: () => {
+        storeReads += 1
+        return Promise.resolve({ body: 'poisoned' })
+      },
+    }),
+    SkillContentMismatchError,
+  )
+  assert.equal(storeReads, 0)
+})
+
+test('materialise: closed, fully-inlined instructions the agent seam accepts', async () => {
+  const artifact = await promote(
+    'Summarise per https://example.com/style.txt',
+    okFetcher({ 'https://example.com/style.txt': 'lead with the decision' }),
+  )
+  const instructions = materializeSkillInstructions(artifact)
+  // The reference is REPLACED by its frozen snapshot: body inlined, no URL left.
+  assert.match(instructions, /lead with the decision/)
+  assert.match(instructions, /Summarise per \[snapshot sha256:/)
+  assert.doesNotMatch(instructions, /https?:\/\//)
+  // The whole text is closed: the guard accepts it (no live references).
+  assert.equal(assertClosedInstructions(instructions), instructions)
+})
+
+test('materialise fail closed: a tampered artifact cannot be turned into instructions', async () => {
+  const artifact = await promote('No external refs.', okFetcher({}))
+  assert.throws(
+    () => materializeSkillInstructions({ ...artifact, source: 'edited' }),
+    SkillContentMismatchError,
+  )
 })

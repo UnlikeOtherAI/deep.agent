@@ -22,11 +22,28 @@ import { z } from 'zod'
  * promotion, and any mismatch, gap, or unresolved reference is a hard error,
  * not a fetch.
  *
- * This module is the reusable promotion/runtime SEAM. Products supply a
- * {@link SkillFetcher} (their HTTP layer) at promotion time and a
- * {@link SkillSnapshotStore} (their persistence) at both seams; the policy —
- * no runtime fetch, hash-verified snapshots, re-promotion on change — lives
- * here so no consumer can accidentally weaken it.
+ * This module is the reusable promotion/runtime SEAM — and the ONLY public
+ * closed-artifact API in this package. This repo deliberately has no skill
+ * registry, skill scheduler, or promotion pipeline: skills are promoted from
+ * a product's procedural memory and stored in the product's persistence, so
+ * both live in the consuming product (docs/self-improving.md §Loop 2). Rather
+ * than invent a parallel registry here, the contract is enforced where it can
+ * actually be bypassed:
+ *
+ *  1. Promotion — the product calls {@link promoteSkill}, supplying a
+ *     {@link SkillFetcher} (their HTTP layer); snapshots persist via the
+ *     product's {@link SkillSnapshotStore}.
+ *  2. Load — the product loads a stored artifact ONLY through
+ *     {@link loadSkillArtifact}: manifest verification ({@link verifySkillArtifact})
+ *     + snapshot resolution BY CONTENT ADDRESS ({@link resolveSkillSnapshot},
+ *     no fetcher) + materialisation of fully-inlined, closed instructions
+ *     ({@link materializeSkillInstructions}).
+ *  3. Run — the only way a skill's instructions enter an agent in this
+ *     package is `createAgent({ systemPrompt })`, and that seam is guarded:
+ *     `assemble` rejects any trusted instruction text that still references
+ *     an external URL ({@link assertClosedInstructions}). Raw skill source
+ *     therefore CANNOT reach the model; only the output of
+ *     {@link materializeSkillInstructions} (closed by construction) can.
  */
 
 /** Scheme pattern used to detect external references in skill source. */
@@ -263,9 +280,63 @@ export const resolveSkillSnapshot = async (
 }
 
 /**
- * Guard for products that assemble skill instructions into a prompt: assert
- * the materialised instruction text carries no unresolved external reference.
- * Use on the final assembled text when a product inlines snapshots itself.
+ * Materialise a verified artifact into closed, fully-inlined instruction text:
+ * every external reference in the source is REPLACED by its frozen snapshot,
+ * delimited and labelled by content address — the hash, not the network, is
+ * the source of truth. The authored URL and finalUrl stay in the artifact's
+ * structured snapshots for audit; the instruction text carries no live
+ * reference, so the result passes {@link assertClosedInstructions} by
+ * construction and is the only skill text the `createAgent` system-prompt
+ * seam will accept. A source reference with no bound snapshot (tampering
+ * that survived nothing else) leaves a URL behind and fails the guard —
+ * fail closed, as always.
+ */
+export const materializeSkillInstructions = (
+  artifact: SkillArtifact,
+): string => {
+  const verified = verifySkillArtifact(artifact)
+  let instructions = verified.source
+  for (const snapshot of verified.snapshots) {
+    const inlined = [
+      `[snapshot sha256:${snapshot.hash} — captured and scanned at promotion (${snapshot.fetchedAt}); the URL it replaces lives in the artifact manifest and is never revisited at runtime]`,
+      snapshot.body,
+      `[end snapshot sha256:${snapshot.hash}]`,
+    ].join('\n')
+    instructions = instructions.split(snapshot.url).join(inlined)
+  }
+  return assertClosedInstructions(instructions)
+}
+
+/**
+ * The runtime load seam for a stored artifact. Fail closed at every step:
+ * manifest verification (tamper-evidence), then every manifest-bound snapshot
+ * resolved BY CONTENT ADDRESS from the store — a missing entry or a hash
+ * mismatch is a hard error, never a fetch. A reference recorded in the
+ * manifest but absent from the artifact's snapshot set fails verification
+ * before any resolution, so the result is always a complete, verified,
+ * self-contained artifact.
+ */
+export const loadSkillArtifact = async (
+  artifact: SkillArtifact,
+  store: SkillSnapshotStore,
+): Promise<SkillArtifact> => {
+  const verified = verifySkillArtifact(artifact)
+  for (const snapshot of verified.snapshots) {
+    await resolveSkillSnapshot(store, snapshot.hash)
+  }
+  return verified
+}
+
+/**
+ * The closed-skill guard, enforced at the ONE runtime seam where skill
+ * instructions can enter an agent in this package: `assemble` (the single
+ * prompt-assembly home, called by `createAgent`) applies it to every trusted
+ * instruction part — the product's `systemPrompt` (where a promoted skill's
+ * materialised instructions are inlined) and the per-run `objective`. Any
+ * surviving external http(s) reference is a violation: raw skill source can
+ * never reach the model, and there is no code path in this package that
+ * resolves such a reference at runtime. Materialise via
+ * {@link materializeSkillInstructions} first.
  */
 export const assertClosedInstructions = (instructions: string): string => {
   const references = findExternalReferences(instructions)

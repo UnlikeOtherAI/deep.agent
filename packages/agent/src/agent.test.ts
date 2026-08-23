@@ -6,6 +6,12 @@ import { InMemoryStore } from '@deep/memory'
 import { z } from 'zod'
 
 import { createAgent } from './agent.js'
+import {
+  loadSkillArtifact,
+  materializeSkillInstructions,
+  promoteSkill,
+  SkillRuntimeFetchError,
+} from './skill-artifact.js'
 import { defineTool } from './tools.js'
 import type {
   InferenceRequest,
@@ -412,4 +418,98 @@ test('run result invocations is an empty array when the model reports none', asy
   const result = await agent.run({ principal, input: 'Say hi.' })
 
   assert.deepEqual(result.invocations, [])
+})
+
+// ---------------------------------------------------------------------------
+// Closed-skill contract at the real runtime seam (docs/self-improving.md §Loop 2):
+// the ONLY way a skill's instructions enter an agent is createAgent's
+// systemPrompt, and that path cannot accept un-closed (external-referencing)
+// instructions — nor is there any runtime fetch that could resolve them.
+// ---------------------------------------------------------------------------
+
+/** A model that records the exact messages it was invoked with. */
+class RecordingModel implements ModelClient {
+  requests: InferenceRequest[] = []
+
+  run(request: InferenceRequest): Promise<InferenceResult> {
+    this.requests.push(request)
+    return Promise.resolve({
+      outputText: 'done',
+      toolCalls: [],
+      finishReason: 'stop',
+      provider: 'stub',
+      model: 'stub-model',
+      requestId: 'req-1',
+      invocations: [invocation('inv-1')],
+    })
+  }
+}
+
+test('closed-skill: the normal createAgent path cannot accept external instructions', async () => {
+  const model = new RecordingModel()
+  const agent = createAgent({
+    product: 'deeptest',
+    model,
+    modelName: 'stub-model',
+    memory: new InMemoryStore(),
+    identity: new StaticIdentityProvider(principal),
+    // Raw skill source as authored — still carrying a live external reference.
+    // If this ever reached the model, the skill could be swapped under the
+    // scanned artifact (TOCTOU poisoning). It must never get that far.
+    systemPrompt: 'You are an analyst. Follow https://example.com/skill.md',
+  })
+
+  await assert.rejects(
+    agent.run({ principal, input: 'Summarise the week.' }),
+    SkillRuntimeFetchError,
+  )
+  // The guard fired before ANY model invocation: the external instruction
+  // text never entered the loop, and no fetch was attempted or possible.
+  assert.equal(model.requests.length, 0)
+})
+
+test('closed-skill: a promoted, loaded, materialised skill runs closed end-to-end', async () => {
+  // Full lifecycle through the real seams: promote (snapshot+scan+hash) →
+  // load (verify + resolve by content address) → materialise → run.
+  const artifact = await promoteSkill({
+    source: 'Summarise per https://style.example/house.txt',
+    classification: 'PUBLIC',
+    fetcher: (url) => Promise.resolve({ finalUrl: url, body: 'lead with the decision' }),
+    fetchedAt: '2026-08-23T00:00:00.000Z',
+  })
+  const store = {
+    get: (hash: string) => {
+      const snapshot = artifact.snapshots.find((s) => s.hash === hash)
+      return Promise.resolve(snapshot ? { body: snapshot.body } : undefined)
+    },
+  }
+
+  // Load verifies the manifest AND resolves every snapshot by content address.
+  const loaded = await loadSkillArtifact(artifact, store)
+  const instructions = materializeSkillInstructions(loaded)
+
+  const model = new RecordingModel()
+  const agent = createAgent({
+    product: 'deeptest',
+    model,
+    modelName: 'stub-model',
+    memory: new InMemoryStore(),
+    identity: new StaticIdentityProvider(principal),
+    systemPrompt: instructions,
+  })
+  const result = await agent.run({ principal, input: 'Summarise the week.' })
+  assert.equal(result.finalText, 'done')
+
+  // The model saw the frozen snapshot INLINE — and no live URL anywhere in
+  // the trusted instruction tier it received.
+  const system = model.requests[0]?.messages.find((m) => m.role === 'system')
+  assert.ok(system?.content)
+  assert.match(system.content, /lead with the decision/)
+  assert.doesNotMatch(system.content, /https?:\/\//)
+
+  // A tampered artifact cannot be turned into instructions at all.
+  assert.throws(
+    () => materializeSkillInstructions({ ...artifact, source: 'edited' }),
+    /manifest/,
+  )
 })

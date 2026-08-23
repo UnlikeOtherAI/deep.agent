@@ -55,7 +55,15 @@ export type CreateAgentConfig = {
   gate?: GatePolicy
   /** Budget overrides for the run loop. */
   budget?: Partial<BudgetLimits>
-  /** Optional system prompt prefix. */
+  /**
+   * Optional system prompt prefix — the ONE seam where a promoted skill's
+   * instructions enter the agent. CLOSED-SKILL CONTRACT (docs/self-improving.md
+   * §Loop 2): the text must be closed — inline a promoted skill via
+   * `materializeSkillInstructions(loadSkillArtifact(…))`, never raw source.
+   * An external http(s) reference here throws `SkillRuntimeFetchError` at
+   * prompt assembly; this package has no runtime code path that could
+   * resolve one.
+   */
   systemPrompt?: string
 }
 
