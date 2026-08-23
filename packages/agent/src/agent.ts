@@ -25,6 +25,12 @@ import { summarizeToolInput, truncateToolResult } from './tool-util.js'
 import { ToolRegistry, type ToolContext, type ToolDefinition, type ToolEffect } from './tools.js'
 import type { InvocationRecord, ModelClient } from './model.js'
 import type { MaterializedSkillInstructions } from './skill-artifact.js'
+import {
+  createParentRunInvocation,
+  createRunId,
+  verifyParentRunInvocation,
+  type ParentRunInvocation,
+} from './run-identity.js'
 
 /** Optional gate hook (docs/tools.md / identity-and-data-separation.md). */
 export type GatePolicy = {
@@ -67,6 +73,12 @@ export type CreateAgentConfig = {
    * by prompt assembly before the model sees it.
    */
   skillInstructions?: MaterializedSkillInstructions
+  /**
+   * Receives code-issued invocation identity after a run completes. Persisting
+   * this record lets a product join child runs, provider tool calls and model
+   * invocations without accepting caller-authored correlation ids.
+   */
+  onRunComplete?: (metadata: RunInvocationMetadata) => Promise<void> | void
 }
 
 /**
@@ -119,6 +131,11 @@ export type RunInput = {
   objective?: string
   /** The trigger: a message / signal / task. */
   input: string
+  /**
+   * Opaque link from the tool invocation that launched this child run. Supply
+   * it only through `childRunInput`; forged values are rejected before work.
+   */
+  parentInvocation?: ParentRunInvocation
   /** Memory to write back at the end of the run (the run's conclusion). */
   remember?: {
     content: string
@@ -146,6 +163,10 @@ export type RunInput = {
 }
 
 export type RunResult = {
+  /** Code-generated identifier for this run. */
+  runId: string
+  /** The parent tool invocation, if this was created from a tool context. */
+  parentInvocation: ParentRunInvocation | undefined
   finalText: string
   principal: Principal
   toolCalls: RunToolCall[]
@@ -163,6 +184,14 @@ export type RunResult = {
    * `summarizeToolInput` covers `RunToolCall.inputSummary`, not this.
    */
   invocations: InvocationRecord[]
+}
+
+/** Durable audit payload emitted after a successful run. */
+export type RunInvocationMetadata = {
+  runId: string
+  parentInvocation: ParentRunInvocation | undefined
+  toolCalls: readonly RunToolCall[]
+  invocations: readonly InvocationRecord[]
 }
 
 const MAX_RECALL = 5
@@ -196,6 +225,15 @@ export interface Agent {
   run(input: RunInput): Promise<RunResult>
 }
 
+/**
+ * Construct a child-run input from a real tool context. The parent link stays
+ * opaque and code-issued, so callers never mint their own run/tool ids.
+ */
+export const childRunInput = (
+  context: ToolContext,
+  input: Omit<RunInput, 'parentInvocation'>,
+): RunInput => ({ ...input, parentInvocation: context.invocation })
+
 export const createAgent = (config: CreateAgentConfig): Agent => {
   const registry = new ToolRegistry(config.tools ?? [])
   const budget: BudgetLimits = { ...DEFAULT_BUDGET, ...config.budget }
@@ -207,6 +245,8 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
   const product = config.product ?? 'deep'
 
   const run = async (input: RunInput): Promise<RunResult> => {
+    const parentInvocation = verifyParentRunInvocation(input.parentInvocation)
+    const runId = createRunId()
     const principal = await resolvePrincipal(config.identity, input)
     const namespace = namespaceFor(product, principal)
 
@@ -230,7 +270,6 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
       userInput: input.input,
     })
 
-    const toolContext: ToolContext = { principal, objective: input.objective }
     const toolCalls: RunToolCall[] = []
 
     const callbacks: LoopCallbacks = {
@@ -263,7 +302,14 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
           tools: registry.descriptors(),
           model: config.modelName,
         }),
-      executeTool: async (toolName, args) => {
+      executeTool: async (toolName, args, toolCallId) => {
+        const toolContext: ToolContext = {
+          principal,
+          objective: input.objective,
+          runId,
+          toolCallId,
+          invocation: createParentRunInvocation(runId, toolCallId),
+        }
         const outcome = await registry.dispatch(toolName, args, toolContext)
         return {
           output: truncateToolResult(outcome.output),
@@ -320,7 +366,9 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
       })
     }
 
-    return {
+    const result: RunResult = {
+      runId,
+      parentInvocation,
       finalText: loopResult.finalText,
       principal,
       toolCalls,
@@ -331,6 +379,13 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
       totalTokensUsed: loopResult.totalTokensUsed,
       invocations: loopResult.invocations,
     }
+    await config.onRunComplete?.({
+      runId,
+      parentInvocation,
+      toolCalls,
+      invocations: loopResult.invocations,
+    })
+    return result
   }
 
   return { run }

@@ -6,6 +6,7 @@ export { z } from 'zod'
 
 export {
   createAgent,
+  childRunInput,
   type Agent,
   type CreateAgentConfig,
   type GatePolicy,
@@ -13,7 +14,10 @@ export {
   type RunResult,
   type RunToolCall,
   type RunMemoryWrite,
+  type RunInvocationMetadata,
 } from './agent.js'
+
+export { type ParentRunInvocation } from './run-identity.js'
 
 export {
   assemble,

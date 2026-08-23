@@ -122,6 +122,8 @@ export type LoopResult = {
 export type ExecuteToolFn = (
   toolName: string,
   args: Record<string, unknown>,
+  /** Exact provider-issued tool-call id, never inferred from call order. */
+  toolCallId: string,
 ) => Promise<{
   output: string
   success: boolean
@@ -499,7 +501,7 @@ export const runAgenticLoop = async (input: {
 
         try {
           const toolResult = await withTimeout(
-            executeTool(tc.toolName, tc.arguments),
+            executeTool(tc.toolName, tc.arguments, tc.toolCallId),
             budget.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
             tc.toolName,
           )

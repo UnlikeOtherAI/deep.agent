@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { Principal } from '@deep/identity'
 
 import type { ToolSchemaDescriptor } from './model.js'
+import type { ParentRunInvocation } from './run-identity.js'
 
 /**
  * Effect classification (docs/tools.md): every tool is classified by effect so
@@ -12,10 +13,16 @@ import type { ToolSchemaDescriptor } from './model.js'
  */
 export type ToolEffect = 'read' | 'draft' | 'write' | 'commit'
 
-/** Context handed to a tool's `run` — the run's principal + objective. */
+/** Context handed to a tool's `run` — its principal, objective and identity. */
 export type ToolContext = {
   principal: Principal
   objective?: string
+  /** A fresh identifier generated for this enclosing agent run. */
+  runId: string
+  /** The exact provider-issued id for this tool invocation. */
+  toolCallId: string
+  /** Opaque parent link a tool can pass into a child run via `childRunInput`. */
+  invocation: ParentRunInvocation
 }
 
 /**
