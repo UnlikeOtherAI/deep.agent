@@ -22,7 +22,7 @@ import {
 } from './memory-write-gate.js'
 import { assemble } from './prompt-assembly.js'
 import { summarizeToolInput, truncateToolResult } from './tool-util.js'
-import { ToolRegistry, type ToolContext, type ToolDefinition } from './tools.js'
+import { ToolRegistry, type ToolContext, type ToolDefinition, type ToolEffect } from './tools.js'
 import type { InvocationRecord, ModelClient } from './model.js'
 
 /** Optional gate hook (docs/tools.md / identity-and-data-separation.md). */
@@ -67,9 +67,27 @@ export type CreateAgentConfig = {
   systemPrompt?: string
 }
 
-/** A tool call as observed during a run (for the run result + audit). */
+/**
+ * A tool call as observed during a run (for the run result + audit) — the
+ * provenance seam an action claim is substantiated against.
+ */
 export type RunToolCall = {
   name: string
+  /**
+   * The exact provider-issued id of the tool call that was executed, threaded
+   * from {@link ProviderToolCall.toolCallId} through the loop — never inferred
+   * from ordering — so repeated same-name calls and out-of-order results
+   * cannot be confused with each other.
+   */
+  toolCallId: string
+  /**
+   * The code-owned effect classification from the registered
+   * {@link ToolDefinition} (`'write'` when the tool declares none — an
+   * unclassified tool is treated as effectful, fail-safe); `null` when the
+   * model called an unregistered tool. Never derived from model input, so a
+   * failed read cannot be laundered into a successful write (or vice versa).
+   */
+  effect: ToolEffect | null
   inputSummary: string
   output: string
   success: boolean
@@ -215,8 +233,16 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
     const callbacks: LoopCallbacks = {
       onIterationStart: () => Promise.resolve(),
       onToolCallStart: () => Promise.resolve(),
-      onToolCallEnd: (toolName, result, durationMs, success, inputSummary) => {
-        toolCalls.push({ name: toolName, output: result, durationMs, success, inputSummary })
+      onToolCallEnd: (toolName, result, durationMs, success, inputSummary, _startedAt, toolCallId) => {
+        toolCalls.push({
+          name: toolName,
+          toolCallId,
+          effect: registry.effectFor(toolName),
+          output: result,
+          durationMs,
+          success,
+          inputSummary,
+        })
         return Promise.resolve()
       },
       onTextDelta: () => Promise.resolve(),

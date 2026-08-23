@@ -67,6 +67,13 @@ export const DEFAULT_BUDGET: BudgetLimits = {
 export type LoopCallbacks = {
   onIterationStart: (iteration: number) => Promise<void>
   onToolCallStart: (toolName: string, args: Record<string, unknown>) => Promise<void>
+  /**
+   * Fired once per provider tool call after it settles (success OR failure).
+   * `toolCallId` is the exact id the provider issued for THIS call, threaded
+   * from {@link ProviderToolCall} — never inferred from position — so the
+   * host can substantiate an action claim against a specific invocation even
+   * with repeated same-name calls or out-of-order results.
+   */
   onToolCallEnd: (
     toolName: string,
     result: string,
@@ -74,6 +81,7 @@ export type LoopCallbacks = {
     success: boolean,
     inputSummary: string,
     startedAt: Date,
+    toolCallId: string,
   ) => Promise<void>
   onTextDelta: (delta: string) => Promise<void>
   onBudgetExhausted: (reason: BudgetExhaustionReason) => Promise<void>
@@ -509,6 +517,7 @@ export const runAgenticLoop = async (input: {
             toolResult.success,
             toolResult.inputSummary,
             startedAt,
+            tc.toolCallId,
           )
           return { ...toolResult, toolCallId: tc.toolCallId, toolName: tc.toolName }
         } catch (error) {
@@ -523,6 +532,7 @@ export const runAgenticLoop = async (input: {
             false,
             summarizeToolInput(tc.arguments),
             startedAt,
+            tc.toolCallId,
           )
           return {
             output: errorMsg,
