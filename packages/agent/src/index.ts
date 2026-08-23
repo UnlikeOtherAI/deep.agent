@@ -148,6 +148,30 @@ export {
   type CreateCrawlerToolOptions,
 } from './web-crawler.js'
 
+
+export {
+  promoteSkill,
+  verifySkillArtifact,
+  resolveSkillSnapshot,
+  assertClosedInstructions,
+  findExternalReferences,
+  hasExternalReferences,
+  hashSkillContent,
+  SkillArtifactSchema,
+  SkillSnapshotSchema,
+  SkillReferenceError,
+  SkillContentMismatchError,
+  SkillRuntimeFetchError,
+  SkillScanRejectedError,
+  MAX_SNAPSHOT_BYTES,
+  type SkillArtifact,
+  type SkillSnapshot,
+  type SkillFetcher,
+  type SkillScanner,
+  type SkillSnapshotStore,
+  type PromoteSkillInput,
+} from './skill-artifact.js'
+
 export {
   gateMemoryProvenance,
   MemoryProvenanceError,

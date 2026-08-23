@@ -21,6 +21,7 @@ The agent gets measurably better with use — **per principal, per product** —
 - **Evaluation:** automatic eval + a health view; strengthen what works, retire what doesn't.
 - **Idle curator** (pattern from Hermes): a background curator runs on inactivity — auto-archives stale skills, consolidates duplicates, promotes useful ones. **Never deletes** (reversible); only touches agent-created skills.
 - **Safety:** skills are a security surface — **verification / scan + sandboxing + tool restrictions** before a skill is usable. Non-negotiable for a system that touches private context.
+- **Closed artifacts (`promoteSkill` in `@deep/agent`):** a promoted skill is an **immutable, closed artifact** — it may **never fetch instruction content from an external URL at runtime**. Every external reference in the source is fetched and snapshotted **at promotion**, scanned, **content-addressed** (SHA-256) and embedded; the artifact's manifest binds the hashes of the source and every snapshot (tamper-evident — any drift fails closed at load). A changed upstream requires explicit **re-promotion and re-scan**; the runtime seam (`resolveSkillSnapshot`) has **no fetcher at all** and resolves bytes only by content address — unresolved, missing, or hash-mismatched snapshots are hard errors, never a fetch (the time-of-check/time-of-use skill-poisoning pattern). The artifact carries a **classification** label, so a skill promoted from gated inputs keeps the wall's taint floor.
 
 ## Evals — what "better" means
 

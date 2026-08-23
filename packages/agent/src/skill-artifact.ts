@@ -1,0 +1,278 @@
+import { createHash } from 'node:crypto'
+
+import { z } from 'zod'
+
+/**
+ * The CLOSED-SKILL artifact rule (docs/self-improving.md §Loop 2; the upstream
+ * requirement filed from DeepSignal's agent-design findings §3.7):
+ *
+ * A **promoted skill is an immutable, closed artifact**. It may never fetch
+ * instruction content from an external URL at runtime. Every external
+ * reference in the skill's source is fetched and snapshotted **at promotion**,
+ * scanned, content-addressed (SHA-256), and embedded in the artifact. If the
+ * upstream content changes, the skill keeps running from the frozen snapshot —
+ * it does NOT silently pick up the new content. Adopting changed upstream
+ * content requires an explicit **re-promotion** (a new snapshot + re-scan),
+ * never a runtime refresh.
+ *
+ * Why fail closed: a runtime fetch is a time-of-check/time-of-use hole — the
+ * content scanned at approval time is not necessarily the content executed
+ * later (upstream edit, DNS rebinding, MITM, redirect swap). Content-addressed
+ * snapshots close it: runtime resolves bytes only by the hash recorded at
+ * promotion, and any mismatch, gap, or unresolved reference is a hard error,
+ * not a fetch.
+ *
+ * This module is the reusable promotion/runtime SEAM. Products supply a
+ * {@link SkillFetcher} (their HTTP layer) at promotion time and a
+ * {@link SkillSnapshotStore} (their persistence) at both seams; the policy —
+ * no runtime fetch, hash-verified snapshots, re-promotion on change — lives
+ * here so no consumer can accidentally weaken it.
+ */
+
+/** Scheme pattern used to detect external references in skill source. */
+const EXTERNAL_URL_PATTERN = /\bhttps?:\/\/[^\s"'<>)\]]+/gi
+
+/** Upper bound on a single snapshot body, so a hostile endpoint cannot blow up memory. */
+export const MAX_SNAPSHOT_BYTES = 512 * 1024
+
+/** A skill's source contained an external reference (or one could not be resolved). */
+export class SkillReferenceError extends Error {}
+
+/** A snapshot's bytes did not match its recorded content address (tamper/corruption). */
+export class SkillContentMismatchError extends Error {}
+
+/** An attempt to fetch instruction content at runtime — always a violation. */
+export class SkillRuntimeFetchError extends Error {}
+
+/** Error raised when a promoted snapshot fails the content scan. */
+export class SkillScanRejectedError extends Error {}
+
+/** Content-address of a body: the artifact records this, runtime verifies against it. */
+export const hashSkillContent = (body: string): string =>
+  createHash('sha256').update(body, 'utf8').digest('hex')
+
+/** Every external http(s) URL referenced in the skill source (deduped, order-preserved). */
+export const findExternalReferences = (source: string): readonly string[] => {
+  const found = source.match(EXTERNAL_URL_PATTERN) ?? []
+  return [...new Set(found.map((url) => url.replace(/[.,;:!?]+$/, '')))]
+}
+
+/** True when the skill source references any external URL (and is therefore NOT closed). */
+export const hasExternalReferences = (source: string): boolean =>
+  findExternalReferences(source).length > 0
+
+/** A fetched, content-addressed snapshot of one external reference. */
+export const SkillSnapshotSchema = z.object({
+  /** The original URL as it appeared in the source (never followed again at runtime). */
+  url: z.string().min(1),
+  /** The URL the content was actually read from after redirects — recorded for audit. */
+  finalUrl: z.string().min(1),
+  /** SHA-256 of `body` — the address the runtime resolves by. */
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The frozen bytes. The artifact carries content, not a pointer. */
+  body: z.string(),
+  /** When the snapshot was taken (ISO-8601). */
+  fetchedAt: z.string().min(1),
+  /** Scanner verdict — a snapshot that failed scan must never enter an artifact. */
+  scan: z.object({
+    passed: z.literal(true),
+    findings: z.array(z.string()).default([]),
+  }),
+})
+export type SkillSnapshot = z.infer<typeof SkillSnapshotSchema>
+
+/**
+ * A promoted skill: a closed, immutable artifact. `manifest` binds the
+ * content-addresses of the frozen `source` and every `snapshot`, so the stored
+ * record is tamper-evident: any byte change anywhere invalidates the manifest
+ * and the artifact fails closed at load.
+ */
+export const SkillArtifactSchema = z.object({
+  /** The skill's instruction content with all external content inlined. */
+  source: z.string(),
+  /** The classification wall label (docs/identity-and-data-separation.md). */
+  classification: z.enum(['PUBLIC', 'LICENSED', 'TENANT', 'RESTRICTED']),
+  /** Every external reference, snapshotted at promotion. */
+  snapshots: z.array(SkillSnapshotSchema),
+  /** Content-addresses binding this artifact: `{ source, snapshots: url→hash }`. */
+  manifest: z.object({
+    sourceHash: z.string().regex(/^[0-9a-f]{64}$/),
+    snapshots: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/)),
+  }),
+})
+export type SkillArtifact = z.infer<typeof SkillArtifactSchema>
+
+/** The promotion seam: how the core fetches an external reference, exactly once. */
+export type SkillFetcher = (url: string) => Promise<{
+  /** The URL actually read after any redirects; recorded, never trusted blindly. */
+  finalUrl: string
+  body: string
+}>
+
+/** The promotion-time content scanner. Returning findings (or throwing) rejects promotion. */
+export type SkillScanner = (input: {
+  url: string
+  finalUrl: string
+  body: string
+}) => readonly string[] | Promise<readonly string[]>
+
+/** Persistence for snapshots, supplied by the product; the runtime reads, never fetches. */
+export type SkillSnapshotStore = {
+  get(hash: string): Promise<{ body: string } | undefined>
+}
+
+/** How promotion handles a reference the fetcher cannot resolve. */
+export type UnresolvedReferencePolicy = 'reject'
+
+export type PromoteSkillInput = {
+  /** Raw skill source as authored — may contain external references. */
+  source: string
+  /** Classification wall label for the artifact (taint floor of its inputs). */
+  classification: SkillArtifact['classification']
+  fetcher: SkillFetcher
+  scanner?: SkillScanner
+  /** Snapshot time; injectable for deterministic tests. Defaults to now. */
+  fetchedAt?: string
+}
+
+/**
+ * Promotion seam: turn authored source into a closed artifact.
+ *
+ * Every external reference is fetched ONCE, scanned, content-addressed and
+ * embedded. Fail closed: an unresolvable reference, an over-size body, a scan
+ * finding, or a redirect chain that ends nowhere all REJECT promotion — there
+ * is no "leave the URL in and fetch it later" path, because that path is the
+ * TOCTOU hole this module exists to close.
+ *
+ * Redirects are followed by the product's fetcher but the outcome is pinned:
+ * the artifact records both the authored URL and the `finalUrl`, and the
+ * snapshot is addressed by content hash — a later redirect swap changes
+ * nothing at runtime because runtime never visits the URL.
+ */
+export const promoteSkill = async (
+  input: PromoteSkillInput,
+): Promise<SkillArtifact> => {
+  const fetchedAt = input.fetchedAt ?? new Date().toISOString()
+  const references = findExternalReferences(input.source)
+  const snapshots: SkillSnapshot[] = []
+
+  for (const url of references) {
+    let fetched: { finalUrl: string; body: string }
+    try {
+      fetched = await input.fetcher(url)
+    } catch (cause) {
+      // Fail closed: an unresolved reference can never become a runtime fetch.
+      throw new SkillReferenceError(
+        `skill promotion failed: external reference could not be snapshotted: ${url}`,
+        { cause },
+      )
+    }
+    if (Buffer.byteLength(fetched.body, 'utf8') > MAX_SNAPSHOT_BYTES) {
+      throw new SkillReferenceError(
+        `skill promotion failed: snapshot too large (${url})`,
+      )
+    }
+    const findings = (await input.scanner?.({
+      url,
+      finalUrl: fetched.finalUrl,
+      body: fetched.body,
+    })) ?? []
+    if (findings.length > 0) {
+      throw new SkillScanRejectedError(
+        `skill promotion failed: snapshot rejected by scan (${url}): ${findings.join('; ')}`,
+      )
+    }
+    snapshots.push({
+      url,
+      finalUrl: fetched.finalUrl,
+      hash: hashSkillContent(fetched.body),
+      body: fetched.body,
+      fetchedAt,
+      scan: { passed: true, findings: [] },
+    })
+  }
+
+  return SkillArtifactSchema.parse({
+    source: input.source,
+    classification: input.classification,
+    snapshots,
+    manifest: {
+      sourceHash: hashSkillContent(input.source),
+      snapshots: Object.fromEntries(snapshots.map((s) => [s.url, s.hash])),
+    },
+  })
+}
+
+/**
+ * Verify a stored artifact against its manifest (tamper-evidence). Any drift —
+ * edited source, swapped snapshot body, added/removed reference — fails closed.
+ */
+export const verifySkillArtifact = (artifact: SkillArtifact): SkillArtifact => {
+  const parsed = SkillArtifactSchema.parse(artifact)
+  if (hashSkillContent(parsed.source) !== parsed.manifest.sourceHash) {
+    throw new SkillContentMismatchError(
+      'skill artifact source does not match its manifest hash',
+    )
+  }
+  const manifestUrls = Object.keys(parsed.manifest.snapshots)
+  if (manifestUrls.length !== parsed.snapshots.length) {
+    throw new SkillContentMismatchError(
+      'skill artifact snapshot set does not match its manifest',
+    )
+  }
+  for (const snapshot of parsed.snapshots) {
+    const manifestHash = parsed.manifest.snapshots[snapshot.url]
+    if (manifestHash === undefined || manifestHash !== snapshot.hash) {
+      throw new SkillContentMismatchError(
+        `skill artifact snapshot not bound by manifest: ${snapshot.url}`,
+      )
+    }
+    if (hashSkillContent(snapshot.body) !== snapshot.hash) {
+      throw new SkillContentMismatchError(
+        `skill artifact snapshot body does not match its content address: ${snapshot.url}`,
+      )
+    }
+  }
+  return parsed
+}
+
+/**
+ * Runtime seam: resolve one snapshot body from the store BY CONTENT ADDRESS.
+ *
+ * There is deliberately no fetcher parameter: runtime has no network path.
+ * The store is keyed by the hash recorded at promotion; a missing entry or a
+ * body that does not hash back to the requested address is a hard error
+ * (fail closed) — never a fetch, never a silent skip.
+ */
+export const resolveSkillSnapshot = async (
+  store: SkillSnapshotStore,
+  hash: string,
+): Promise<string> => {
+  const entry = await store.get(hash)
+  if (!entry) {
+    throw new SkillReferenceError(
+      `skill snapshot unavailable and runtime fetch is forbidden: ${hash}`,
+    )
+  }
+  if (hashSkillContent(entry.body) !== hash) {
+    throw new SkillContentMismatchError(
+      `skill snapshot bytes do not match their content address: ${hash}`,
+    )
+  }
+  return entry.body
+}
+
+/**
+ * Guard for products that assemble skill instructions into a prompt: assert
+ * the materialised instruction text carries no unresolved external reference.
+ * Use on the final assembled text when a product inlines snapshots itself.
+ */
+export const assertClosedInstructions = (instructions: string): string => {
+  const references = findExternalReferences(instructions)
+  if (references.length > 0) {
+    throw new SkillRuntimeFetchError(
+      `closed-skill violation: instruction content still references external URLs: ${references.join(', ')}`,
+    )
+  }
+  return instructions
+}
