@@ -23,7 +23,7 @@ import {
 import { assemble } from './prompt-assembly.js'
 import { summarizeToolInput, truncateToolResult } from './tool-util.js'
 import { ToolRegistry, type ToolContext, type ToolDefinition } from './tools.js'
-import type { ModelClient } from './model.js'
+import type { InvocationRecord, ModelClient } from './model.js'
 
 /** Optional gate hook (docs/tools.md / identity-and-data-separation.md). */
 export type GatePolicy = {
@@ -126,6 +126,15 @@ export type RunResult = {
   iterations: number
   exhaustedBudget: BudgetExhaustionReason | null
   totalTokensUsed: number
+  /**
+   * Every inference invocation the loop made, verbatim as the model client
+   * reported them (incl. provider `toolCallIds` and trace data a consumer
+   * attaches under `metadata`, e.g. a `promptTrace`). Untrusted provider
+   * content: pass-through by design, so a consumer that surfaces them must
+   * apply its own classification/redaction — the tool-input redaction in
+   * `summarizeToolInput` covers `RunToolCall.inputSummary`, not this.
+   */
+  invocations: InvocationRecord[]
 }
 
 const MAX_RECALL = 5
@@ -283,6 +292,7 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
       iterations: loopResult.iterations,
       exhaustedBudget: loopResult.exhaustedBudget,
       totalTokensUsed: loopResult.totalTokensUsed,
+      invocations: loopResult.invocations,
     }
   }
 
