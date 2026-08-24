@@ -309,163 +309,6 @@ export const resolveSkillSnapshot = async (
 }
 
 /**
- * Materialise a verified artifact into closed, fully-inlined instruction text:
- * every external reference in the source is REPLACED by its frozen snapshot,
- * delimited and labelled by content address — the hash, not the network, is
- * the source of truth. The authored URL and finalUrl stay in the artifact's
- * structured snapshots for audit; the instruction text carries no live
- * reference, so the result is closed by construction. A source reference
- * with no bound snapshot (tampering that survived nothing else) leaves a URL
- * behind and is rejected here — fail closed, as always.
- */
-export const materializeSkillInstructions = (
-  artifact: SkillArtifact,
-): string => {
-  const verified = verifySkillArtifact(artifact)
-  let instructions = verified.source
-  for (const snapshot of verified.snapshots) {
-    const inlined = [
-      `[snapshot sha256:${snapshot.hash} — captured and scanned at promotion (${snapshot.fetchedAt}); the URL it replaces lives in the artifact manifest and is never revisited at runtime]`,
-      snapshot.body,
-      `[end snapshot sha256:${snapshot.hash}]`,
-    ].join('\n')
-    instructions = instructions.split(snapshot.url).join(inlined)
-  }
-  return assertClosedInstructions(instructions)
-}
-
-/**
- * An opaque, sealed, closed skill-instruction value — the ONLY shape the
- * `createAgent`/`assemble` `skillInstructions` seam accepts. It is
- * producible exclusively by {@link materializeSkillArtifact}: the private
- * brand field is not exported, so a raw string (or an object literal) can
- * satisfy neither the compile-time type nor the runtime brand check.
- *
- * The value carries its own integrity hashes — the source hash of the
- * artifact it was materialised from and the hash of the materialised text —
- * so assembly RE-VERIFIES the payload before inserting it: a value whose
- * text was edited after materialisation (or that embeds an external
- * reference) is rejected at the seam.
- */
-const materializedBrand: unique symbol = Symbol('materialized-skill-instructions')
-const issuedMaterializedSkills = new WeakSet<object>()
-export type MaterializedSkillInstructions = {
-  readonly [materializedBrand]: true
-  /** The verified source/snapshot artifact, retained solely for assembly re-verification. */
-  readonly artifact: SkillArtifact
-  /** SHA-256 of the artifact's canonical manifest binding. */
-  readonly artifactHash: string
-  /** SHA-256 of `text` — re-checked at assembly (tamper-evidence). */
-  readonly contentHash: string
-  /** The closed, fully-inlined instruction text. */
-  readonly text: string
-}
-
-const freezeSkillArtifact = (artifact: SkillArtifact): SkillArtifact => Object.freeze({
-  source: artifact.source,
-  classification: artifact.classification,
-  snapshots: Object.freeze(artifact.snapshots.map((snapshot) => Object.freeze({
-    url: snapshot.url,
-    finalUrl: snapshot.finalUrl,
-    hash: snapshot.hash,
-    body: snapshot.body,
-    fetchedAt: snapshot.fetchedAt,
-    scan: Object.freeze({ passed: snapshot.scan.passed, findings: Object.freeze([...snapshot.scan.findings]) }),
-  }))),
-  manifest: Object.freeze({
-    sourceHash: artifact.manifest.sourceHash,
-    snapshots: Object.freeze(Object.fromEntries(Object.entries(artifact.manifest.snapshots))),
-  }),
-}) as SkillArtifact
-
-/**
- * Load + verify + materialise in one step, then SEAL the result: verify the
- * artifact's manifest, resolve every snapshot by content address (never a
- * fetch), inline them, and wrap the closed text in a branded
- * {@link MaterializedSkillInstructions} carrying both content-addresses.
- * This is the only producer of that type; products pass the result to
- * `createAgent({ skillInstructions })` (or `assemble`) and nothing else can
- * reach that seam.
- */
-export const materializeSkillArtifact = async (
-  artifact: SkillArtifact,
-  store: SkillSnapshotStore,
-): Promise<MaterializedSkillInstructions> => {
-  const loaded = await loadSkillArtifact(artifact, store)
-  const canonicalArtifact = freezeSkillArtifact(loaded)
-  const text = materializeSkillInstructions(canonicalArtifact)
-  const materialized = Object.freeze({
-    [materializedBrand]: true as const,
-    artifact: canonicalArtifact,
-    artifactHash: hashSkillArtifact(canonicalArtifact),
-    contentHash: hashSkillContent(text),
-    text,
-  })
-  issuedMaterializedSkills.add(materialized)
-  return materialized
-}
-
-/**
- * Runtime check at the assembly seam: accept only a genuine
- * {@link MaterializedSkillInstructions} — branded (so a raw string or plain
- * object literal fails), hash-bound (re-verify the carried content hash
- * against the text), and closed (no surviving external reference). Any drift
- * is a hard error, never a fetch.
- */
-export const verifyMaterializedSkillInstructions = (
-  value: unknown,
-): MaterializedSkillInstructions => {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    !issuedMaterializedSkills.has(value) ||
-    !Object.isFrozen(value) ||
-    (value as { readonly [materializedBrand]?: unknown })[materializedBrand] !== true
-  ) {
-    throw new SkillRuntimeFetchError(
-      'skillInstructions must be produced by materializeSkillArtifact (load + verify + materialise); raw strings and ad-hoc objects are not accepted',
-    )
-  }
-  const parsed = z
-    .object({
-      artifact: SkillArtifactSchema,
-      artifactHash: z.string().regex(/^[0-9a-f]{64}$/),
-      contentHash: z.string().regex(/^[0-9a-f]{64}$/),
-      text: z.string(),
-    })
-    .safeParse(value)
-  if (!parsed.success) {
-    throw new SkillRuntimeFetchError(
-      'skillInstructions must be produced by materializeSkillArtifact (load + verify + materialise); raw strings and ad-hoc objects are not accepted',
-    )
-  }
-  const { artifact, artifactHash, contentHash, text } = parsed.data
-  const verifiedArtifact = verifySkillArtifact(artifact)
-  if (hashSkillArtifact(verifiedArtifact) !== artifactHash) {
-    throw new SkillContentMismatchError(
-      'materialized skill instructions do not match their artifact hash (tampered after materialisation)',
-    )
-  }
-  const rematerialized = materializeSkillInstructions(verifiedArtifact)
-  if (rematerialized !== text) {
-    throw new SkillContentMismatchError(
-      'materialized skill instructions do not match their verified artifact (tampered after materialisation)',
-    )
-  }
-  if (hashSkillContent(text) !== contentHash) {
-    throw new SkillContentMismatchError(
-      'materialized skill instructions do not match their content hash (tampered after materialisation)',
-    )
-  }
-  if (hasExternalReferences(text)) {
-    throw new SkillRuntimeFetchError(
-      'materialized skill instructions still reference an external URL — closed artifacts never do',
-    )
-  }
-  return value as MaterializedSkillInstructions
-}
-
-/**
  * The runtime load seam for a stored artifact. Fail closed at every step:
  * manifest verification (tamper-evidence), then every manifest-bound snapshot
  * resolved BY CONTENT ADDRESS from the store — a missing entry or a hash
@@ -503,3 +346,12 @@ export const assertClosedInstructions = (instructions: string): string => {
   }
   return instructions
 }
+
+// The sealed materialisation boundary is isolated so promotion/load concerns
+// remain independently reviewable while this public module preserves the API.
+export {
+  materializeSkillArtifact,
+  materializeSkillInstructions,
+  verifyMaterializedSkillInstructions,
+  type MaterializedSkillInstructions,
+} from './materialized-skill.js'
