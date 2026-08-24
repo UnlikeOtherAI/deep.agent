@@ -321,13 +321,13 @@ test('sealed materialisation re-verifies the artifact and text at assembly', asy
   assert.equal(verifyMaterializedSkillInstructions(materialized), materialized)
 
   const editedText = { ...materialized, text: 'edited after materialisation' }
-  assert.throws(() => verifyMaterializedSkillInstructions(editedText), SkillContentMismatchError)
+  assert.throws(() => verifyMaterializedSkillInstructions(editedText), SkillRuntimeFetchError)
 
   const tamperedArtifact = {
     ...materialized,
     artifact: { ...artifact, source: 'edited source' },
   }
-  assert.throws(() => verifyMaterializedSkillInstructions(tamperedArtifact), SkillContentMismatchError)
+  assert.throws(() => verifyMaterializedSkillInstructions(tamperedArtifact), SkillRuntimeFetchError)
 })
 
 test('sealed materialisation binds classification and snapshot audit metadata', async () => {
@@ -341,7 +341,20 @@ test('sealed materialisation binds classification and snapshot audit metadata', 
   ]) {
     assert.throws(
       () => verifyMaterializedSkillInstructions({ ...materialized, artifact: artifactTamper }),
-      SkillContentMismatchError,
+      SkillRuntimeFetchError,
     )
   }
+})
+
+test('materialized instructions reject spread clones and freeze every carried artifact layer', async () => {
+  const artifact = await promote('Read https://example.com/x', okFetcher({ 'https://example.com/x': 'frozen' }))
+  const materialized = await materializeSkillArtifact(artifact, storeFor(artifact))
+  assert.ok(Object.isFrozen(materialized))
+  assert.ok(Object.isFrozen(materialized.artifact))
+  assert.ok(Object.isFrozen(materialized.artifact.snapshots))
+  assert.ok(Object.isFrozen(materialized.artifact.snapshots[0]?.scan.findings))
+  assert.throws(() => verifyMaterializedSkillInstructions({ ...materialized }), SkillRuntimeFetchError)
+  assert.throws(() => {
+    ;materialized.artifact.snapshots[0]!.scan.findings.push('tamper')
+  }, TypeError)
 })

@@ -3,10 +3,17 @@ import { createHash } from 'node:crypto'
 import type { Classification } from '@deep/memory'
 import type { Principal } from '@deep/identity'
 
-import { verifyRunIdentity, type ParentRunInvocation, type RunIdentity } from './run-identity.js'
+import {
+  verifyParentRunInvocation,
+  verifyRunIdentity,
+  type ParentRunInvocation,
+  type RunIdentity,
+} from './run-identity.js'
 
 const auditValueBrand: unique symbol = Symbol('delegation-audit-value')
 const auditEdgeBrand: unique symbol = Symbol('delegation-audit-edge')
+const issuedAuditValues = new WeakSet<object>()
+const issuedAuditEdges = new WeakSet<object>()
 
 export const MAX_AUDIT_PREVIEW_CHARS = 512
 export const MAX_GRANTED_TOOLS = 32
@@ -38,6 +45,9 @@ export type DelegationAuditEdge = {
   readonly details: DelegationAuditDetails
 }
 
+const classifications: readonly Classification[] = ['PUBLIC', 'LICENSED', 'TENANT', 'RESTRICTED']
+const statuses = ['succeeded', 'failed'] as const
+
 const stableValue = (value: unknown): string => {
   if (typeof value === 'string') return value
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
@@ -49,11 +59,13 @@ const stableValue = (value: unknown): string => {
 /** Hash and cap an audit value before it can enter an invocation record. */
 export const redactDelegationAuditValue = (value: unknown): AuditValue => {
   const serialized = stableValue(value)
-  return {
-    [auditValueBrand]: true,
+  const auditValue = Object.freeze({
+    [auditValueBrand]: true as const,
     hash: createHash('sha256').update(serialized, 'utf8').digest('hex'),
     preview: serialized.slice(0, MAX_AUDIT_PREVIEW_CHARS),
-  }
+  })
+  issuedAuditValues.add(auditValue)
+  return auditValue
 }
 
 /**
@@ -65,17 +77,30 @@ export const createDelegationAuditEdge = (
   child: RunIdentity,
   principal: Principal,
   details: DelegationAuditDetails,
-): DelegationAuditEdge => ({
-  [auditEdgeBrand]: true,
-  parent,
-  child,
-  principal: {
-    user: principal.user,
-    organization: principal.organization,
-    team: principal.team,
-  },
-  details,
-})
+): DelegationAuditEdge => {
+  verifyParentRunInvocation(parent)
+  verifyRunIdentity(child)
+  const canonicalDetails = Object.freeze({
+    skill: details.skill,
+    task: details.task,
+    args: details.args,
+    grantedTools: Object.freeze([...details.grantedTools]),
+    ceiling: details.ceiling,
+    result: details.result,
+    classification: details.classification,
+    status: details.status,
+    paidReferences: details.paidReferences === undefined ? undefined : Object.freeze([...details.paidReferences]),
+  })
+  const edge = Object.freeze({
+    [auditEdgeBrand]: true as const,
+    parent,
+    child,
+    principal: Object.freeze({ user: principal.user, organization: principal.organization, team: principal.team }),
+    details: canonicalDetails,
+  })
+  issuedAuditEdges.add(edge)
+  return edge
+}
 
 const samePrincipal = (
   left: Pick<Principal, 'user' | 'organization' | 'team'>,
@@ -88,7 +113,11 @@ export const verifyDelegationAuditEdge = (
   parent: ParentRunInvocation,
   principal: Principal,
 ): Record<string, unknown> => {
-  if (typeof edge !== 'object' || edge === null || (edge as DelegationAuditEdge)[auditEdgeBrand] !== true) {
+  if (
+    typeof edge !== 'object' || edge === null ||
+    !issuedAuditEdges.has(edge) || !Object.isFrozen(edge) ||
+    (edge as DelegationAuditEdge)[auditEdgeBrand] !== true
+  ) {
     throw new Error('delegation audit edge must be issued by @deep/agent')
   }
   const candidate = edge as DelegationAuditEdge
@@ -102,7 +131,10 @@ export const verifyDelegationAuditEdge = (
     candidate.parent !== parent ||
     candidate.child.runId === parent.runId ||
     !samePrincipal(candidate.principal, principal) ||
-    !details.skill.trim() ||
+    !Object.isFrozen(candidate.principal) || !Object.isFrozen(details) ||
+    !Object.isFrozen(details.grantedTools) ||
+    (details.paidReferences !== undefined && !Object.isFrozen(details.paidReferences)) ||
+    !details.skill.trim() || details.skill.length > 160 ||
     !Number.isSafeInteger(details.ceiling) || details.ceiling < 0 ||
     details.grantedTools.length > MAX_GRANTED_TOOLS ||
     details.grantedTools.length > details.ceiling ||
@@ -112,10 +144,11 @@ export const verifyDelegationAuditEdge = (
       details.paidReferences.length > MAX_PAID_REFERENCES ||
       details.paidReferences.some((reference) => !reference.trim() || reference.length > 160)
     ) ||
-    !['succeeded', 'failed'].includes(details.status) ||
-    details.task[auditValueBrand] !== true ||
-    details.args[auditValueBrand] !== true ||
-    details.result[auditValueBrand] !== true
+    !statuses.includes(details.status) ||
+    !classifications.includes(details.classification) ||
+    !issuedAuditValues.has(details.task) || !Object.isFrozen(details.task) || details.task[auditValueBrand] !== true ||
+    !issuedAuditValues.has(details.args) || !Object.isFrozen(details.args) || details.args[auditValueBrand] !== true ||
+    !issuedAuditValues.has(details.result) || !Object.isFrozen(details.result) || details.result[auditValueBrand] !== true
   ) {
     throw new Error('invalid delegation audit edge')
   }

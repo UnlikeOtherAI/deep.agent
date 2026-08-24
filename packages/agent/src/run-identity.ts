@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 
 const parentInvocationBrand: unique symbol = Symbol('parent-run-invocation')
 const runIdentityBrand: unique symbol = Symbol('run-identity')
+const issuedRunIdentities = new WeakSet<object>()
+const issuedParentInvocations = new WeakSet<object>()
 
 /** Opaque identity for a run created by this package. */
 export type RunIdentity = {
@@ -20,17 +22,23 @@ export type ParentRunInvocation = {
 }
 
 /** Create a fresh orchestration run identifier. */
-export const createRunIdentity = (): RunIdentity => ({
-  [runIdentityBrand]: true,
-  runId: randomUUID(),
-})
+export const createRunIdentity = (): RunIdentity => {
+  const identity = Object.freeze({ [runIdentityBrand]: true as const, runId: randomUUID() })
+  issuedRunIdentities.add(identity)
+  return identity
+}
 
 /** @deprecated Prefer {@link createRunIdentity} where an identity crosses a trust boundary. */
 export const createRunId = (): string => createRunIdentity().runId
 
 /** Reject a run id not minted by this package. */
 export const verifyRunIdentity = (value: RunIdentity): RunIdentity => {
-  if (value[runIdentityBrand] !== true || value.runId.trim() === '') {
+  if (
+    !issuedRunIdentities.has(value) ||
+    !Object.isFrozen(value) ||
+    value[runIdentityBrand] !== true ||
+    value.runId.trim() === ''
+  ) {
     throw new Error('run identity must be issued by @deep/agent')
   }
   return value
@@ -40,11 +48,12 @@ export const verifyRunIdentity = (value: RunIdentity): RunIdentity => {
 export const createParentRunInvocation = (
   runId: string,
   toolCallId: string,
-): ParentRunInvocation => ({
-  [parentInvocationBrand]: true,
-  runId,
-  toolCallId,
-})
+): ParentRunInvocation => {
+  if (!runId.trim() || !toolCallId.trim()) throw new Error('run and tool call ids are required')
+  const invocation = Object.freeze({ [parentInvocationBrand]: true as const, runId, toolCallId })
+  issuedParentInvocations.add(invocation)
+  return invocation
+}
 
 /**
  * Reject caller-authored or malformed parent links. The symbol is intentionally
@@ -55,6 +64,8 @@ export const verifyParentRunInvocation = (
 ): ParentRunInvocation | undefined => {
   if (value === undefined) return undefined
   if (
+    !issuedParentInvocations.has(value) ||
+    !Object.isFrozen(value) ||
     value[parentInvocationBrand] !== true ||
     value.runId.trim() === '' ||
     value.toolCallId.trim() === ''

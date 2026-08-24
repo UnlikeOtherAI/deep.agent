@@ -78,6 +78,29 @@ test('forged delegation metadata fails the tool call without persistence', async
   assert.equal(result.invocations[0]?.metadata?.delegationAudit, undefined)
 })
 
+test('spread-cloned or mutated sealed audit edges cannot retain issuance authority', async () => {
+  const child = agentFor(new CallsModel([]), [])
+  const clone = defineTool({
+    name: 'clone', description: 'clone', input: z.object({}),
+    run: async (_args, context) => {
+      const result = await child.run(childRunInput(context, { principal, input: 'child' }))
+      const edge = createDelegationAuditEdge(context.invocation, result.identity, context.principal, {
+        skill: 'research', task: redactDelegationAuditValue('task'), args: redactDelegationAuditValue({}),
+        grantedTools: [], ceiling: 0, result: redactDelegationAuditValue('done'),
+        classification: 'TENANT', status: 'succeeded',
+      })
+      assert.throws(() => {
+        ;(edge.details.grantedTools as string[]).push('forged')
+      }, TypeError)
+      return { output: 'nope', delegationAudit: { ...edge } }
+    },
+  })
+  const result = await agentFor(new CallsModel([{ toolCallId: 'call-clone', toolName: 'clone', arguments: {} }]), [clone])
+    .run({ principal, input: 'delegate' })
+  assert.equal(result.toolCalls[0]?.success, false)
+  assert.equal(result.invocations[0]?.metadata?.delegationAudit, undefined)
+})
+
 test('an audit edge whose grants exceed its ceiling fails the tool call', async () => {
   const child = agentFor(new CallsModel([]), [])
   const overCap = defineTool({
@@ -142,4 +165,21 @@ test('an abort signal reaches the active tool and prevents the next launch', asy
   ]), [tool]).run({ principal, input: 'work', abortSignal: controller.signal })
   assert.deepEqual(started, ['a'])
   assert.equal(result.toolCalls.length, 1)
+})
+
+test('childRunInput retains the exact context signal and rejects a substituted signal', async () => {
+  const parentSignal = new AbortController().signal
+  const substitute = new AbortController().signal
+  let inherited: AbortSignal | undefined
+  const tool = defineTool({
+    name: 'child-input', description: 'child-input', input: z.object({}),
+    run: (_args, context) => {
+      inherited = childRunInput(context, { principal, input: 'child', abortSignal: substitute } as never).abortSignal
+      return 'ok'
+    },
+  })
+  await agentFor(new CallsModel([{ toolCallId: 'call-signal', toolName: 'child-input', arguments: {} }]), [tool])
+    .run({ principal, input: 'parent', abortSignal: parentSignal })
+  assert.equal(inherited, parentSignal)
+  assert.notEqual(inherited, substitute)
 })

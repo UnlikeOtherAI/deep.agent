@@ -237,8 +237,8 @@ export interface Agent {
  */
 export const childRunInput = (
   context: ToolContext,
-  input: Omit<RunInput, 'parentInvocation'>,
-): RunInput => ({ ...input, parentInvocation: context.invocation })
+  input: Omit<RunInput, 'parentInvocation' | 'abortSignal'>,
+): RunInput => ({ ...input, parentInvocation: context.invocation, abortSignal: context.abortSignal })
 
 export const createAgent = (config: CreateAgentConfig): Agent => {
   const registry = new ToolRegistry(config.tools ?? [])

@@ -321,4 +321,16 @@ test('tool contexts and completion metadata carry code-issued parent/child ident
     }),
     /must be issued by @deep\/agent/,
   )
+
+  await assert.rejects(
+    () => child.run({
+      principal,
+      input: 'Spread-cloned parent.',
+      parentInvocation: { ...parentToolContext!.invocation },
+    }),
+    /must be issued by @deep\/agent/,
+  )
+  assert.throws(() => {
+    ;(parentToolContext!.invocation as { runId: string }).runId = 'mutated'
+  }, TypeError)
 })

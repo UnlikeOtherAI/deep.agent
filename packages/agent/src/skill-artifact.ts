@@ -348,6 +348,7 @@ export const materializeSkillInstructions = (
  * reference) is rejected at the seam.
  */
 const materializedBrand: unique symbol = Symbol('materialized-skill-instructions')
+const issuedMaterializedSkills = new WeakSet<object>()
 export type MaterializedSkillInstructions = {
   readonly [materializedBrand]: true
   /** The verified source/snapshot artifact, retained solely for assembly re-verification. */
@@ -359,6 +360,23 @@ export type MaterializedSkillInstructions = {
   /** The closed, fully-inlined instruction text. */
   readonly text: string
 }
+
+const freezeSkillArtifact = (artifact: SkillArtifact): SkillArtifact => Object.freeze({
+  source: artifact.source,
+  classification: artifact.classification,
+  snapshots: Object.freeze(artifact.snapshots.map((snapshot) => Object.freeze({
+    url: snapshot.url,
+    finalUrl: snapshot.finalUrl,
+    hash: snapshot.hash,
+    body: snapshot.body,
+    fetchedAt: snapshot.fetchedAt,
+    scan: Object.freeze({ passed: snapshot.scan.passed, findings: Object.freeze([...snapshot.scan.findings]) }),
+  }))),
+  manifest: Object.freeze({
+    sourceHash: artifact.manifest.sourceHash,
+    snapshots: Object.freeze(Object.fromEntries(Object.entries(artifact.manifest.snapshots))),
+  }),
+}) as SkillArtifact
 
 /**
  * Load + verify + materialise in one step, then SEAL the result: verify the
@@ -374,14 +392,17 @@ export const materializeSkillArtifact = async (
   store: SkillSnapshotStore,
 ): Promise<MaterializedSkillInstructions> => {
   const loaded = await loadSkillArtifact(artifact, store)
-  const text = materializeSkillInstructions(loaded)
-  return {
-    [materializedBrand]: true,
-    artifact: loaded,
-    artifactHash: hashSkillArtifact(loaded),
+  const canonicalArtifact = freezeSkillArtifact(loaded)
+  const text = materializeSkillInstructions(canonicalArtifact)
+  const materialized = Object.freeze({
+    [materializedBrand]: true as const,
+    artifact: canonicalArtifact,
+    artifactHash: hashSkillArtifact(canonicalArtifact),
     contentHash: hashSkillContent(text),
     text,
-  }
+  })
+  issuedMaterializedSkills.add(materialized)
+  return materialized
 }
 
 /**
@@ -397,6 +418,8 @@ export const verifyMaterializedSkillInstructions = (
   if (
     typeof value !== 'object' ||
     value === null ||
+    !issuedMaterializedSkills.has(value) ||
+    !Object.isFrozen(value) ||
     (value as { readonly [materializedBrand]?: unknown })[materializedBrand] !== true
   ) {
     throw new SkillRuntimeFetchError(
