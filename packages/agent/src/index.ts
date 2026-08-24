@@ -6,6 +6,7 @@ export { z } from 'zod'
 
 export {
   createAgent,
+  childRunInput,
   type Agent,
   type CreateAgentConfig,
   type GatePolicy,
@@ -13,7 +14,20 @@ export {
   type RunResult,
   type RunToolCall,
   type RunMemoryWrite,
+  type RunInvocationMetadata,
 } from './agent.js'
+
+export { type ParentRunInvocation, type RunIdentity } from './run-identity.js'
+
+export {
+  createDelegationAuditEdge,
+  redactDelegationAuditValue,
+  MAX_AUDIT_PREVIEW_CHARS,
+  MAX_GRANTED_TOOLS,
+  MAX_PAID_REFERENCES,
+  type DelegationAuditDetails,
+  type DelegationAuditEdge,
+} from './delegation-audit.js'
 
 export {
   assemble,
@@ -32,6 +46,7 @@ export {
   type ToolContext,
   type ToolEffect,
   type ToolDispatchOutcome,
+  type ToolRunResult,
 } from './tools.js'
 
 export {
@@ -147,6 +162,36 @@ export {
   type CrawlStrategy,
   type CreateCrawlerToolOptions,
 } from './web-crawler.js'
+
+
+export {
+  promoteSkill,
+  verifySkillArtifact,
+  resolveSkillSnapshot,
+  loadSkillArtifact,
+  materializeSkillArtifact,
+  materializeSkillInstructions,
+  verifyMaterializedSkillInstructions,
+  assertClosedInstructions,
+  findExternalReferences,
+  hasExternalReferences,
+  hashSkillContent,
+  hashSkillArtifact,
+  SkillArtifactSchema,
+  SkillSnapshotSchema,
+  SkillReferenceError,
+  SkillContentMismatchError,
+  SkillRuntimeFetchError,
+  SkillScanRejectedError,
+  MAX_SNAPSHOT_BYTES,
+  type SkillArtifact,
+  type SkillSnapshot,
+  type SkillFetcher,
+  type SkillScanner,
+  type SkillSnapshotStore,
+  type PromoteSkillInput,
+  type MaterializedSkillInstructions,
+} from './skill-artifact.js'
 
 export {
   gateMemoryProvenance,

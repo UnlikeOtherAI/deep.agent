@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { ToolRegistry } from './tools.js'
+import { createParentRunInvocation } from './run-identity.js'
 import {
   assertCrawlUrlAllowed,
   buildCrawl4AiPayload,
@@ -94,7 +95,12 @@ test('createCrawlerTool clamps best-first crawls and emits provenance-rich JSON'
       maxDepth: 4,
       relevanceQuery: request.relevanceQuery,
     },
-    { principal: { user: 'u1', memberships: [] } },
+    {
+      principal: { user: 'u1', memberships: [] },
+      runId: 'run-test',
+      toolCallId: 'call-test',
+      invocation: createParentRunInvocation('run-test', 'call-test'),
+    },
   )
 
   assert.equal(result.success, true)

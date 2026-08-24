@@ -6,6 +6,12 @@ import { InMemoryStore } from '@deep/memory'
 import { z } from 'zod'
 
 import { createAgent } from './agent.js'
+import {
+  materializeSkillArtifact,
+  materializeSkillInstructions,
+  promoteSkill,
+  SkillRuntimeFetchError,
+} from './skill-artifact.js'
 import { defineTool } from './tools.js'
 import type {
   InferenceRequest,
@@ -412,4 +418,96 @@ test('run result invocations is an empty array when the model reports none', asy
   const result = await agent.run({ principal, input: 'Say hi.' })
 
   assert.deepEqual(result.invocations, [])
+})
+
+// ---------------------------------------------------------------------------
+// Closed-skill contract at the explicit runtime seam (docs/self-improving.md §Loop 2).
+// ---------------------------------------------------------------------------
+
+/** A model that records the exact messages it was invoked with. */
+class RecordingModel implements ModelClient {
+  requests: InferenceRequest[] = []
+
+  run(request: InferenceRequest): Promise<InferenceResult> {
+    this.requests.push(request)
+    return Promise.resolve({
+      outputText: 'done',
+      toolCalls: [],
+      finishReason: 'stop',
+      provider: 'stub',
+      model: 'stub-model',
+      requestId: 'req-1',
+      invocations: [invocation('inv-1')],
+    })
+  }
+}
+
+test('closed-skill: ordinary system prompts with URLs remain allowed', async () => {
+  const model = new RecordingModel()
+  const agent = createAgent({
+    product: 'deeptest',
+    model,
+    modelName: 'stub-model',
+    memory: new InMemoryStore(),
+    identity: new StaticIdentityProvider(principal),
+    systemPrompt: 'You are an analyst. Follow https://example.com/skill.md',
+  })
+  await agent.run({ principal, input: 'Summarise the week.' })
+  assert.match(model.requests[0]?.messages[0]?.content ?? '', /example\.com\/skill/)
+})
+
+test('closed-skill: a promoted, loaded, materialised skill runs closed end-to-end', async () => {
+  // Full lifecycle through the real seams: promote (snapshot+scan+hash) →
+  // load (verify + resolve by content address) → materialise → run.
+  const artifact = await promoteSkill({
+    source: 'Summarise per https://style.example/house.txt',
+    classification: 'PUBLIC',
+    fetcher: (url) => Promise.resolve({ finalUrl: url, body: 'lead with the decision' }),
+    fetchedAt: '2026-08-23T00:00:00.000Z',
+  })
+  const store = {
+    get: (hash: string) => {
+      const snapshot = artifact.snapshots.find((s) => s.hash === hash)
+      return Promise.resolve(snapshot ? { body: snapshot.body } : undefined)
+    },
+  }
+
+  // Load verifies the manifest AND resolves every snapshot by content address.
+  const instructions = await materializeSkillArtifact(artifact, store)
+
+  const model = new RecordingModel()
+  const agent = createAgent({
+    product: 'deeptest',
+    model,
+    modelName: 'stub-model',
+    memory: new InMemoryStore(),
+    identity: new StaticIdentityProvider(principal),
+    skillInstructions: instructions,
+  })
+  const result = await agent.run({ principal, input: 'Summarise the week.' })
+  assert.equal(result.finalText, 'done')
+
+  // The model saw the frozen snapshot INLINE — and no live URL anywhere in
+  // the trusted instruction tier it received.
+  const system = model.requests[0]?.messages.find((m) => m.role === 'system')
+  assert.ok(system?.content)
+  assert.match(system.content, /lead with the decision/)
+  assert.doesNotMatch(system.content, /https?:\/\//)
+
+  // A tampered artifact cannot be turned into instructions at all.
+  assert.throws(
+    () => materializeSkillInstructions({ ...artifact, source: 'edited' }),
+    /manifest/,
+  )
+})
+
+test('closed-skill: raw strings at the explicit skillInstructions seam are rejected', async () => {
+  const model = new RecordingModel()
+  const agent = createAgent({
+    product: 'deeptest', model, modelName: 'stub-model', memory: new InMemoryStore(),
+    identity: new StaticIdentityProvider(principal),
+    skillInstructions: 'Follow https://example.com/skill.md' as unknown as never,
+  })
+  await assert.rejects(agent.run({ principal, input: 'Summarise the week.' }), SkillRuntimeFetchError)
+  assert.equal(model.requests.length, 0)
 })

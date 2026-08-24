@@ -5,8 +5,8 @@ import { StaticIdentityProvider, type Principal } from '@deep/identity'
 import { InMemoryStore } from '@deep/memory'
 import { z } from 'zod'
 
-import { createAgent } from './agent.js'
-import { defineTool } from './tools.js'
+import { childRunInput, createAgent, type RunInvocationMetadata } from './agent.js'
+import { defineTool, type ToolContext } from './tools.js'
 import type {
   InferenceResult,
   ModelClient,
@@ -253,4 +253,84 @@ test('undeclared effect defaults to write; input redaction is preserved', async 
   assert.equal(call.output, 'synced acct-9')
   assert.ok(call.inputSummary.includes('[REDACTED]'))
   assert.ok(!call.inputSummary.includes('sk-live-secret'))
+})
+
+test('tool contexts and completion metadata carry code-issued parent/child identity', async () => {
+  let parentToolContext: ToolContext | undefined
+  const completions: RunInvocationMetadata[] = []
+  const launchChild = defineTool({
+    name: 'launch-child',
+    description: 'Launch a child workflow.',
+    effect: 'write',
+    input: z.object({}),
+    run: (_args, context) => {
+      parentToolContext = context
+      return 'child queued'
+    },
+  })
+  const parent = createAgent({
+    product: 'deeptest',
+    model: new ScriptedModel([
+      { toolCallId: 'provider-call-7', toolName: 'launch-child', arguments: {} },
+    ]),
+    memory: new InMemoryStore(),
+    identity: new StaticIdentityProvider(principal),
+    tools: [launchChild],
+    onRunComplete: (metadata) => {
+      completions.push(metadata)
+    },
+  })
+
+  const parentResult = await parent.run({ principal, input: 'Launch a child.' })
+  assert.ok(parentToolContext)
+  assert.equal(parentToolContext.runId, parentResult.runId)
+  assert.equal(parentToolContext.toolCallId, 'provider-call-7')
+  assert.equal(parentToolContext.invocation.runId, parentResult.runId)
+  assert.equal(parentToolContext.invocation.toolCallId, 'provider-call-7')
+
+  const child = createAgent({
+    product: 'deeptest',
+    model: new ScriptedModel([
+      { toolCallId: 'provider-child-call', toolName: 'unknown', arguments: {} },
+    ]),
+    memory: new InMemoryStore(),
+    identity: new StaticIdentityProvider(principal),
+    onRunComplete: (metadata) => {
+      completions.push(metadata)
+    },
+  })
+  const childResult = await child.run(
+    childRunInput(parentToolContext, { principal, input: 'Continue the child workflow.' }),
+  )
+
+  assert.notEqual(childResult.runId, parentResult.runId)
+  assert.equal(childResult.parentInvocation?.runId, parentResult.runId)
+  assert.equal(childResult.parentInvocation?.toolCallId, 'provider-call-7')
+  assert.equal(completions.length, 2)
+  assert.equal(completions[0]?.runId, parentResult.runId)
+  assert.equal(completions[0]?.toolCalls[0]?.toolCallId, 'provider-call-7')
+  assert.equal(completions[1]?.runId, childResult.runId)
+  assert.equal(completions[1]?.parentInvocation?.runId, parentResult.runId)
+  assert.equal(completions[1]?.parentInvocation?.toolCallId, 'provider-call-7')
+
+  await assert.rejects(
+    () => child.run({
+      principal,
+      input: 'Forged child.',
+      parentInvocation: { runId: 'forged-run', toolCallId: 'forged-call' } as never,
+    }),
+    /must be issued by @deep\/agent/,
+  )
+
+  await assert.rejects(
+    () => child.run({
+      principal,
+      input: 'Spread-cloned parent.',
+      parentInvocation: { ...parentToolContext!.invocation },
+    }),
+    /must be issued by @deep\/agent/,
+  )
+  assert.throws(() => {
+    ;(parentToolContext!.invocation as { runId: string }).runId = 'mutated'
+  }, TypeError)
 })

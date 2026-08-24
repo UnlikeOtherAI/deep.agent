@@ -111,6 +111,32 @@ test('no recalled memory → no recalled_memory message at all', () => {
   assert.equal(messages.at(-1)?.content, 'go')
 })
 
+// ---------------------------------------------------------------------------
+// Ordinary prompt fields are not promoted skills: URLs remain valid task text.
+// ---------------------------------------------------------------------------
+
+test('ordinary systemPrompt and objective URLs remain allowed', () => {
+  const { messages } = assemble({
+    systemPrompt: 'Use https://docs.example/product as the reference.',
+    objective: 'Inspect https://example.com/status and summarise it.',
+    recalled: [],
+    userInput: 'go',
+  })
+  assert.match(contentOf(messages[0]!), /docs\.example\/product/)
+  assert.match(contentOf(messages[0]!), /example\.com\/status/)
+})
+
+test('closed-skill guard: untrusted content may carry URLs — only trusted tiers are guarded', () => {
+  const { messages } = assemble({
+    systemPrompt: 'You are an analyst.',
+    recalled: [record({ content: 'competitor announcement at https://news.example/x' })],
+    userInput: 'See https://example.com/q for what I mean — any news?',
+  })
+  // The URL-laden untrusted content still reaches the model, fenced as data.
+  assert.match(contentOf(messages[1]!), /news\.example\/x/)
+  assert.match(contentOf(messages[2]!), /example\.com\/q/)
+})
+
 test('benign assembly is structurally stable (snapshot of the message shape)', () => {
   const { messages } = assemble({
     systemPrompt: 'You are a research analyst.',
