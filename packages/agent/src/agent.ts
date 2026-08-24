@@ -27,10 +27,12 @@ import type { InvocationRecord, ModelClient } from './model.js'
 import type { MaterializedSkillInstructions } from './skill-artifact.js'
 import {
   createParentRunInvocation,
-  createRunId,
+  createRunIdentity,
   verifyParentRunInvocation,
   type ParentRunInvocation,
+  type RunIdentity,
 } from './run-identity.js'
+import { verifyDelegationAuditEdge } from './delegation-audit.js'
 
 /** Optional gate hook (docs/tools.md / identity-and-data-separation.md). */
 export type GatePolicy = {
@@ -136,6 +138,8 @@ export type RunInput = {
    * it only through `childRunInput`; forged values are rejected before work.
    */
   parentInvocation?: ParentRunInvocation
+  /** Cooperative cancellation for this run; threaded unchanged to every tool. */
+  abortSignal?: AbortSignal
   /** Memory to write back at the end of the run (the run's conclusion). */
   remember?: {
     content: string
@@ -165,6 +169,8 @@ export type RunInput = {
 export type RunResult = {
   /** Code-generated identifier for this run. */
   runId: string
+  /** Opaque code-issued identity for use in sealed child delegation edges. */
+  identity: RunIdentity
   /** The parent tool invocation, if this was created from a tool context. */
   parentInvocation: ParentRunInvocation | undefined
   finalText: string
@@ -246,7 +252,8 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
 
   const run = async (input: RunInput): Promise<RunResult> => {
     const parentInvocation = verifyParentRunInvocation(input.parentInvocation)
-    const runId = createRunId()
+    const identity = createRunIdentity()
+    const runId = identity.runId
     const principal = await resolvePrincipal(config.identity, input)
     const namespace = namespaceFor(product, principal)
 
@@ -302,21 +309,38 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
           tools: registry.descriptors(),
           model: config.modelName,
         }),
-      executeTool: async (toolName, args, toolCallId) => {
+      executeTool: async (toolName, args, toolCallId, invocation) => {
         const toolContext: ToolContext = {
           principal,
           objective: input.objective,
           runId,
           toolCallId,
           invocation: createParentRunInvocation(runId, toolCallId),
+          runIdentity: identity,
+          abortSignal: input.abortSignal,
         }
         const outcome = await registry.dispatch(toolName, args, toolContext)
+        if (outcome.delegationAudit) {
+          if (!invocation) {
+            throw new Error('delegation audit requires one exact provider invocation record for its tool call')
+          }
+          invocation.metadata = {
+            ...invocation.metadata,
+            delegationAudit: verifyDelegationAuditEdge(
+              outcome.delegationAudit,
+              toolContext.invocation,
+              principal,
+            ),
+          }
+        }
         return {
           output: truncateToolResult(outcome.output),
           success: outcome.success,
           inputSummary: summarizeToolInput(args),
         }
       },
+      abortSignal: input.abortSignal,
+      checkCancelled: () => Promise.resolve(input.abortSignal?.aborted ?? false),
     })
 
     // Write-back: persist the run's conclusion as a classified, provenanced
@@ -368,6 +392,7 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
 
     const result: RunResult = {
       runId,
+      identity,
       parentInvocation,
       finalText: loopResult.finalText,
       principal,

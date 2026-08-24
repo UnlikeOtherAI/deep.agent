@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto'
 
 const parentInvocationBrand: unique symbol = Symbol('parent-run-invocation')
+const runIdentityBrand: unique symbol = Symbol('run-identity')
+
+/** Opaque identity for a run created by this package. */
+export type RunIdentity = {
+  readonly [runIdentityBrand]: true
+  readonly runId: string
+}
 
 /**
  * A code-issued link from a child run to the exact parent tool invocation that
@@ -13,7 +20,21 @@ export type ParentRunInvocation = {
 }
 
 /** Create a fresh orchestration run identifier. */
-export const createRunId = (): string => randomUUID()
+export const createRunIdentity = (): RunIdentity => ({
+  [runIdentityBrand]: true,
+  runId: randomUUID(),
+})
+
+/** @deprecated Prefer {@link createRunIdentity} where an identity crosses a trust boundary. */
+export const createRunId = (): string => createRunIdentity().runId
+
+/** Reject a run id not minted by this package. */
+export const verifyRunIdentity = (value: RunIdentity): RunIdentity => {
+  if (value[runIdentityBrand] !== true || value.runId.trim() === '') {
+    throw new Error('run identity must be issued by @deep/agent')
+  }
+  return value
+}
 
 /** Build the sealed parent identity exposed to a tool invocation. */
 export const createParentRunInvocation = (

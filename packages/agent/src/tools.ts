@@ -4,6 +4,8 @@ import type { Principal } from '@deep/identity'
 
 import type { ToolSchemaDescriptor } from './model.js'
 import type { ParentRunInvocation } from './run-identity.js'
+import type { RunIdentity } from './run-identity.js'
+import type { DelegationAuditEdge } from './delegation-audit.js'
 
 /**
  * Effect classification (docs/tools.md): every tool is classified by effect so
@@ -23,6 +25,15 @@ export type ToolContext = {
   toolCallId: string
   /** Opaque parent link a tool can pass into a child run via `childRunInput`. */
   invocation: ParentRunInvocation
+  /** Opaque identity for this run; use it to construct a sealed child audit edge. */
+  runIdentity?: RunIdentity
+  /** The exact per-run cancellation signal. It does not cancel paid work already dispatched. */
+  abortSignal?: AbortSignal
+}
+
+export type ToolRunResult = string | {
+  output: string
+  delegationAudit?: DelegationAuditEdge
 }
 
 /**
@@ -48,7 +59,7 @@ export type ToolDefinition = {
   description: string
   input: z.ZodTypeAny
   effect?: ToolEffect
-  run: (args: unknown, context: ToolContext) => Promise<string> | string
+  run: (args: unknown, context: ToolContext) => Promise<ToolRunResult> | ToolRunResult
 }
 
 /**
@@ -63,7 +74,7 @@ export type ToolSpec<Schema extends z.ZodTypeAny> = {
   description: string
   input: Schema
   effect?: ToolEffect
-  run: (args: z.infer<Schema>, context: ToolContext) => Promise<string> | string
+  run: (args: z.infer<Schema>, context: ToolContext) => Promise<ToolRunResult> | ToolRunResult
 }
 
 /**
@@ -124,6 +135,7 @@ const toDescriptor = (tool: ToolDefinition): ToolSchemaDescriptor => ({
 export type ToolDispatchOutcome = {
   output: string
   success: boolean
+  delegationAudit?: DelegationAuditEdge
 }
 
 /**
@@ -185,7 +197,8 @@ export class ToolRegistry {
         success: false,
       }
     }
-    const output = await tool.run(parsed.data, context)
-    return { output, success: true }
+    const result = await tool.run(parsed.data, context)
+    if (typeof result === 'string') return { output: result, success: true }
+    return { output: result.output, success: true, delegationAudit: result.delegationAudit }
   }
 }

@@ -17,7 +17,17 @@ export {
   type RunInvocationMetadata,
 } from './agent.js'
 
-export { type ParentRunInvocation } from './run-identity.js'
+export { type ParentRunInvocation, type RunIdentity } from './run-identity.js'
+
+export {
+  createDelegationAuditEdge,
+  redactDelegationAuditValue,
+  MAX_AUDIT_PREVIEW_CHARS,
+  MAX_GRANTED_TOOLS,
+  MAX_PAID_REFERENCES,
+  type DelegationAuditDetails,
+  type DelegationAuditEdge,
+} from './delegation-audit.js'
 
 export {
   assemble,
@@ -36,6 +46,7 @@ export {
   type ToolContext,
   type ToolEffect,
   type ToolDispatchOutcome,
+  type ToolRunResult,
 } from './tools.js'
 
 export {

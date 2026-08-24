@@ -124,11 +124,29 @@ export type ExecuteToolFn = (
   args: Record<string, unknown>,
   /** Exact provider-issued tool-call id, never inferred from call order. */
   toolCallId: string,
+  /** The unique provider invocation that issued this call, when declared. */
+  invocation: InvocationRecord | undefined,
 ) => Promise<{
   output: string
   success: boolean
   inputSummary: string
 }>
+
+const invocationForToolCall = (
+  invocations: readonly InvocationRecord[],
+  toolCallId: string,
+): InvocationRecord | undefined => {
+  const matches = invocations.filter((invocation) => {
+    const metadata = invocation.metadata
+    const direct = metadata?.toolCallId
+    const ids = metadata?.toolCallIds
+    const promptTrace = metadata?.promptTrace as { toolCallIds?: unknown } | undefined
+    return direct === toolCallId ||
+      (Array.isArray(ids) && ids.includes(toolCallId)) ||
+      (Array.isArray(promptTrace?.toolCallIds) && promptTrace.toolCallIds.includes(toolCallId))
+  })
+  return matches.length === 1 ? matches[0] : undefined
+}
 
 const DEFAULT_TOOL_TIMEOUT_MS = 30_000
 const LOOP_DETECTION_THRESHOLD = 3
@@ -259,6 +277,8 @@ export const runAgenticLoop = async (input: {
   // promptly and returns a `cancelled` result carrying any partial answer.
   // Kept side-effect free (a cheap status read) — the host owns notices.
   checkCancelled?: () => Promise<boolean>
+  /** The exact signal passed to tools. With one, launches are sequential. */
+  abortSignal?: AbortSignal
   // Optional host budget-block gate (an org/team ceiling the loop cannot
   // see). Consulted before the loop starts and before every iteration; a
   // `true` verdict refuses to start or stops the run with the
@@ -468,8 +488,19 @@ export const runAgenticLoop = async (input: {
 
     let loopDetected = false
 
-    const toolResults = await Promise.all(
-      result.toolCalls.map(async (tc: ProviderToolCall) => {
+    const executeOne = async (tc: ProviderToolCall) => {
+        // A run with an AbortSignal executes launches serially. That gives a
+        // cancellation observed after one dispatch a hard boundary before the
+        // next one; it never claims to undo the dispatched call.
+        if (await cancellationRequested()) {
+          return {
+            output: 'Run cancelled before this tool call started.',
+            success: false,
+            inputSummary: summarizeToolInput(tc.arguments),
+            toolCallId: tc.toolCallId,
+            toolName: tc.toolName,
+          }
+        }
         const sig = makeToolCallSignature(tc.toolName, tc.arguments)
         const count = (signatureCounts.get(sig) ?? 0) + 1
         signatureCounts.set(sig, count)
@@ -501,7 +532,12 @@ export const runAgenticLoop = async (input: {
 
         try {
           const toolResult = await withTimeout(
-            executeTool(tc.toolName, tc.arguments, tc.toolCallId),
+            executeTool(
+              tc.toolName,
+              tc.arguments,
+              tc.toolCallId,
+              invocationForToolCall(result.invocations, tc.toolCallId),
+            ),
             budget.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
             tc.toolName,
           )
@@ -544,8 +580,14 @@ export const runAgenticLoop = async (input: {
             toolName: tc.toolName,
           }
         }
-      }),
-    )
+      }
+    const toolResults = input.abortSignal
+      ? await (async () => {
+          const settled = [] as Awaited<ReturnType<typeof executeOne>>[]
+          for (const toolCall of result.toolCalls) settled.push(await executeOne(toolCall))
+          return settled
+        })()
+      : await Promise.all(result.toolCalls.map(executeOne))
 
     toolCallsUsed += toolResults.length
 
