@@ -67,7 +67,7 @@ test('a sealed delegation edge is written to its exact provider invocation metad
   assert.equal((audit.task as { preview: string }).preview, 'research market')
 })
 
-test('forged and over-cap delegation metadata fails the tool call without persistence', async () => {
+test('forged delegation metadata fails the tool call without persistence', async () => {
   const forged = defineTool({
     name: 'forged', description: 'forged', input: z.object({}),
     run: () => ({ output: 'nope', delegationAudit: {} as never }),
@@ -76,6 +76,52 @@ test('forged and over-cap delegation metadata fails the tool call without persis
     .run({ principal, input: 'delegate' })
   assert.equal(result.toolCalls[0]?.success, false)
   assert.equal(result.invocations[0]?.metadata?.delegationAudit, undefined)
+})
+
+test('an audit edge whose grants exceed its ceiling fails the tool call', async () => {
+  const child = agentFor(new CallsModel([]), [])
+  const overCap = defineTool({
+    name: 'over-cap', description: 'over-cap', input: z.object({}),
+    run: async (_args, context) => {
+      const result = await child.run(childRunInput(context, { principal, input: 'child' }))
+      return {
+        output: 'nope',
+        delegationAudit: createDelegationAuditEdge(context.invocation, result.identity, context.principal, {
+          skill: 'research', task: redactDelegationAuditValue('task'), args: redactDelegationAuditValue({}),
+          grantedTools: ['search', 'read'], ceiling: 1, result: redactDelegationAuditValue('done'),
+          classification: 'TENANT', status: 'succeeded',
+        }),
+      }
+    },
+  })
+  const result = await agentFor(new CallsModel([{ toolCallId: 'call-cap', toolName: 'over-cap', arguments: {} }]), [overCap])
+    .run({ principal, input: 'delegate' })
+  assert.equal(result.toolCalls[0]?.success, false)
+  assert.equal(result.invocations[0]?.metadata?.delegationAudit, undefined)
+})
+
+test('a delegate failure is retained as a failed, classified invocation edge', async () => {
+  const child = agentFor(new CallsModel([]), [])
+  const failure = defineTool({
+    name: 'failure', description: 'failure', input: z.object({}),
+    run: async (_args, context) => {
+      const result = await child.run(childRunInput(context, { principal, input: 'child' }))
+      return {
+        output: 'child failed',
+        delegationAudit: createDelegationAuditEdge(context.invocation, result.identity, context.principal, {
+          skill: 'research', task: redactDelegationAuditValue('task'), args: redactDelegationAuditValue({}),
+          grantedTools: [], ceiling: 0, result: redactDelegationAuditValue('child failed'),
+          classification: 'RESTRICTED', status: 'failed',
+        }),
+      }
+    },
+  })
+  const result = await agentFor(new CallsModel([{ toolCallId: 'call-fail', toolName: 'failure', arguments: {} }]), [failure])
+    .run({ principal, input: 'delegate' })
+  const audit = result.invocations[0]?.metadata?.delegationAudit as Record<string, unknown>
+  assert.equal(result.toolCalls[0]?.success, true)
+  assert.equal(audit.status, 'failed')
+  assert.equal(audit.classification, 'RESTRICTED')
 })
 
 test('an abort signal reaches the active tool and prevents the next launch', async () => {

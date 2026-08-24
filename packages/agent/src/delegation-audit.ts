@@ -105,6 +105,7 @@ export const verifyDelegationAuditEdge = (
     !details.skill.trim() ||
     !Number.isSafeInteger(details.ceiling) || details.ceiling < 0 ||
     details.grantedTools.length > MAX_GRANTED_TOOLS ||
+    details.grantedTools.length > details.ceiling ||
     details.grantedTools.some((tool) => !tool.trim() || tool.length > 160) ||
     new Set(details.grantedTools).size !== details.grantedTools.length ||
     details.paidReferences !== undefined && (
