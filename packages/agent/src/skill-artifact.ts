@@ -75,11 +75,26 @@ export const hashSkillContent = (body: string): string =>
 
 /** Stable hash of the verified artifact manifest, rechecked at prompt assembly. */
 export const hashSkillArtifact = (artifact: SkillArtifact): string => {
-  const snapshots = Object.entries(artifact.manifest.snapshots)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([url, hash]) => `${url}\n${hash}`)
-    .join('\n')
-  return hashSkillContent(`${artifact.manifest.sourceHash}\n${snapshots}`)
+  // This seal binds policy and audit metadata too: classifying an immutable
+  // artifact differently, or rewriting redirect/scan/timestamp evidence,
+  // must be as detectable as editing its source bytes.
+  const canonical = JSON.stringify({
+    classification: artifact.classification,
+    manifest: {
+      sourceHash: artifact.manifest.sourceHash,
+      snapshots: Object.fromEntries(Object.entries(artifact.manifest.snapshots).sort(([a], [b]) => a.localeCompare(b))),
+    },
+    snapshots: [...artifact.snapshots]
+      .sort((a, b) => a.url.localeCompare(b.url))
+      .map((snapshot) => ({
+        url: snapshot.url,
+        finalUrl: snapshot.finalUrl,
+        hash: snapshot.hash,
+        fetchedAt: snapshot.fetchedAt,
+        scan: { passed: snapshot.scan.passed, findings: [...snapshot.scan.findings] },
+      })),
+  })
+  return hashSkillContent(canonical)
 }
 
 /** Every external http(s) URL referenced in the skill source (deduped, order-preserved). */

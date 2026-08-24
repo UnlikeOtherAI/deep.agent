@@ -329,3 +329,19 @@ test('sealed materialisation re-verifies the artifact and text at assembly', asy
   }
   assert.throws(() => verifyMaterializedSkillInstructions(tamperedArtifact), SkillContentMismatchError)
 })
+
+test('sealed materialisation binds classification and snapshot audit metadata', async () => {
+  const artifact = await promote('Read https://example.com/x', okFetcher({ 'https://example.com/x': 'frozen' }))
+  const materialized = await materializeSkillArtifact(artifact, storeFor(artifact))
+  for (const artifactTamper of [
+    { ...artifact, classification: 'RESTRICTED' as const },
+    { ...artifact, snapshots: [{ ...artifact.snapshots[0]!, finalUrl: 'https://evil.example/x' }] },
+    { ...artifact, snapshots: [{ ...artifact.snapshots[0]!, fetchedAt: '2026-08-24T00:00:00.000Z' }] },
+    { ...artifact, snapshots: [{ ...artifact.snapshots[0]!, scan: { passed: true as const, findings: ['rewritten'] } }] },
+  ]) {
+    assert.throws(
+      () => verifyMaterializedSkillInstructions({ ...materialized, artifact: artifactTamper }),
+      SkillContentMismatchError,
+    )
+  }
+})
