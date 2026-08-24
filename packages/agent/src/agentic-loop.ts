@@ -1,8 +1,5 @@
 import {
-  classifyError,
-  resolveRecovery,
   createRetryBudget,
-  type RetryBudget,
 } from './error-classification.js'
 import {
   estimateMessagesTokens,
@@ -31,6 +28,12 @@ import { runContextCompaction } from './context-compaction.js'
 import { ToolCircuitBreaker } from './circuit-breaker.js'
 import { fenceUntrusted } from './prompt-assembly.js'
 import { summarizeToolInput } from './tool-util.js'
+import { callInferenceWithRetry } from './inference-retry.js'
+import {
+  invocationForToolCall,
+  makeToolCallSignature,
+  withTimeout,
+} from './tool-execution.js'
 import type {
   InferenceResult,
   InvocationRecord,
@@ -55,14 +58,7 @@ import type {
 
 export type { BudgetExhaustionReason, BudgetLimits } from './loop-budget.js'
 
-export const DEFAULT_BUDGET: BudgetLimits = {
-  maxIterations: 12,
-  maxToolCalls: 20,
-  maxWallclockMs: 90_000,
-  maxTokens: 50_000,
-  maxCostCents: 50,
-  toolTimeoutMs: 75_000,
-}
+export const DEFAULT_BUDGET: BudgetLimits = { maxIterations: 12, maxToolCalls: 20, maxWallclockMs: 90_000, maxTokens: 50_000, maxCostCents: 50, toolTimeoutMs: 75_000 }
 
 export type LoopCallbacks = {
   onIterationStart: (iteration: number) => Promise<void>
@@ -132,138 +128,8 @@ export type ExecuteToolFn = (
   inputSummary: string
 }>
 
-const invocationForToolCall = (
-  invocations: readonly InvocationRecord[],
-  toolCallId: string,
-): InvocationRecord | undefined => {
-  const matches = invocations.filter((invocation) => {
-    const metadata = invocation.metadata
-    const direct = metadata?.toolCallId
-    const ids = metadata?.toolCallIds
-    const promptTrace = metadata?.promptTrace as { toolCallIds?: unknown } | undefined
-    return direct === toolCallId ||
-      (Array.isArray(ids) && ids.includes(toolCallId)) ||
-      (Array.isArray(promptTrace?.toolCallIds) && promptTrace.toolCallIds.includes(toolCallId))
-  })
-  return matches.length === 1 ? matches[0] : undefined
-}
-
 const DEFAULT_TOOL_TIMEOUT_MS = 30_000
 const LOOP_DETECTION_THRESHOLD = 3
-const MAX_COMPACTION_RETRIES = 2
-
-// Emergency-trim headroom against the transcript the provider just rejected:
-// retrying at anything close to the overflowing size would re-send the same
-// payload the provider already refused.
-const OVERFLOW_TRIM_FRACTION = 0.6
-
-const withTimeout = async <T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-  label: string,
-): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout>
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`${label} timed out after ${timeoutMs}ms`)),
-      timeoutMs,
-    )
-  })
-  try {
-    return await Promise.race([promise, timeoutPromise])
-  } finally {
-    clearTimeout(timer!)
-  }
-}
-
-const makeToolCallSignature = (name: string, args: Record<string, unknown>): string =>
-  name + ':' + JSON.stringify(args)
-
-// ONE compaction governor, two complementary mechanisms:
-//
-//  - PRIMARY — model-driven compaction (`compactContext`): the elder
-//    transcript is folded into a fenced work-state note by one model call and
-//    the conversation is rebuilt as [system…, note, recent tail]. This
-//    preserves tool-derived working state the run already paid for, so it is
-//    attempted first at BOTH the proactive trigger (transcript passes
-//    `contextPlan.triggerTokens` between iterations) and the reactive path
-//    (a provider overflow error classified `compact_and_retry`).
-//  - FALLBACK — emergency trim-and-retry (`trimConversationToFit`): used only
-//    when summarisation is unavailable (no `compactContext` hook), when it
-//    fails or overflows itself (its result/exception is discarded), or when
-//    it produces nothing usable. A lossy trim always makes progress where a
-//    failing summariser would loop forever. Its target is additionally
-//    capped at a fraction of the transcript the provider just rejected:
-//    something above the plan's compaction target was already too big, so
-//    retrying at that target would only re-send the same payload.
-//
-// Why this order and not trim-first: the two mechanisms are complementary,
-// not competing — the note path keeps state, the trim path guarantees
-// progress. Summarisation is strictly more expensive, so it is rate-limited
-// (governor cooldown + attempt ceiling, and the retry path's own cap) while
-// the trim is not.
-const callInferenceWithRetry = async (
-  messages: ProviderMessage[],
-  runInference: (msgs: ProviderMessage[]) => Promise<InferenceResult>,
-  retryBudget: RetryBudget,
-  compactContext:
-    | ((input: { messages: ProviderMessage[]; targetTokens: number }) => Promise<ProviderMessage[] | null>)
-    | undefined,
-  targetTokens: number,
-): Promise<InferenceResult> => {
-  let lastError: unknown
-  let compactionRetries = 0
-
-  for (let attempt = 0; attempt <= 3; attempt++) {
-    try {
-      return await runInference(messages)
-    } catch (error) {
-      lastError = error
-      const reason = classifyError(error)
-      const recovery = resolveRecovery(reason, attempt, retryBudget)
-
-      if (recovery.action === 'retry') {
-        retryBudget.remaining -= 1
-        await new Promise((resolve) => setTimeout(resolve, recovery.delayMs))
-        continue
-      }
-
-      if (recovery.action === 'compact_and_retry') {
-        if (compactionRetries >= MAX_COMPACTION_RETRIES) {
-          throw new Error('Context overflow: unable to compact messages further')
-        }
-        compactionRetries += 1
-        const compacted = compactContext
-          ? await compactContext({ messages, targetTokens }).catch(() => null)
-          : null
-        const rebuilt = compacted ?? trimConversationToFit(
-          messages,
-          Math.min(targetTokens, Math.floor(estimateMessagesTokens(messages) * OVERFLOW_TRIM_FRACTION)),
-        )
-        messages.length = 0
-        messages.push(...rebuilt)
-        continue
-      }
-
-      if (recovery.action === 'surface_error') {
-        return {
-          correlationId: undefined,
-          finishReason: 'error',
-          invocations: [],
-          model: '',
-          outputText: recovery.userMessage,
-          provider: 'unknown',
-          requestId: '',
-          toolCalls: [],
-        }
-      }
-
-      throw error
-    }
-  }
-
-  throw lastError
-}
 
 export const runAgenticLoop = async (input: {
   budget: BudgetLimits
