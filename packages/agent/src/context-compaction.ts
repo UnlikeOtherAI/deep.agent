@@ -124,42 +124,54 @@ export const selectCompactionSlice = (
 type LocatedUrl = { end: number; start: number; value: string }
 
 const RAW_URL = /https?:\/\/[^\s<>"']+/g
-const MARKDOWN_URL = /\[[^\]]*]\((https?:\/\/[^\s<>"'()]+)\)/g
 
-// URL punctuation is only removed when it is a surrounding document delimiter.
-// Query strings, fragments, and balanced parentheses stay byte-for-byte intact.
-const withoutDocumentDelimiter = (value: string): string => {
-  let end = value.length
-  while (end > 0 && ['.', ',', ';', '!', ':'].includes(value[end - 1]!)) end -= 1
-  const pairs: Array<[string, string]> = [['(', ')'], ['[', ']'], ['{', '}']]
-  for (const [open, close] of pairs) {
-    while (
-      end > 0
-      && value[end - 1] === close
-      && value.slice(0, end).split(open).length < value.slice(0, end).split(close).length
-    ) end -= 1
+const markdownUrls = (text: string): LocatedUrl[] => {
+  const urls: LocatedUrl[] = []
+  for (const match of text.matchAll(/\[[^\]]*]\(/g)) {
+    const start = match.index + match[0].length
+    let depth = 1
+    for (let cursor = start; cursor < text.length; cursor += 1) {
+      if (text[cursor] === '(') depth += 1
+      if (text[cursor] !== ')') continue
+      depth -= 1
+      if (depth !== 0) continue
+      const value = text.slice(start, cursor)
+      if (value.startsWith('http://') || value.startsWith('https://')) {
+        urls.push({ end: cursor + 1, start, value })
+      }
+      break
+    }
   }
-  return value.slice(0, end)
+  return urls
+}
+
+const jsonUrls = (text: string): LocatedUrl[] => {
+  const urls: LocatedUrl[] = []
+  for (const match of text.matchAll(/"(?:\\.|[^"\\])*"/g)) {
+    try {
+      const value: unknown = JSON.parse(match[0])
+      if (typeof value === 'string' && (value.startsWith('http://') || value.startsWith('https://'))) {
+        urls.push({ end: match.index + match[0].length, start: match.index, value })
+      }
+    } catch {
+      // The match is intentionally ignored: only valid JSON string syntax gets
+      // decoded, so malformed quoted text cannot silently change a source.
+    }
+  }
+  return urls
 }
 
 /**
- * Extract source tokens without normalising their URL components. Markdown's
- * closing delimiter and trailing prose punctuation are excluded structurally;
- * raw and JSON URLs retain their query strings, fragments, and encoded bytes.
+ * Extract source tokens without normalising URL components. Markdown and JSON
+ * have unambiguous delimiters; bare prose tokens are kept byte-for-byte because
+ * trailing punctuation is ambiguous and must not be silently altered.
  */
 const locatedUrlsIn = (text: string): LocatedUrl[] => {
-  const located: LocatedUrl[] = []
-  const markdownRanges: Array<[number, number]> = []
-  for (let match = MARKDOWN_URL.exec(text); match !== null; match = MARKDOWN_URL.exec(text)) {
-    const value = match[1]!
-    const start = match.index + match[0].indexOf(value)
-    located.push({ end: start + value.length, start, value })
-    markdownRanges.push([match.index, match.index + match[0].length])
-  }
+  const located = [...markdownUrls(text), ...jsonUrls(text)]
+  const structuredRanges = located.map(({ end, start }) => [start, end] as const)
   for (let match = RAW_URL.exec(text); match !== null; match = RAW_URL.exec(text)) {
-    if (markdownRanges.some(([start, end]) => match.index >= start && match.index < end)) continue
-    const value = withoutDocumentDelimiter(match[0])
-    if (value) located.push({ end: match.index + value.length, start: match.index, value })
+    if (structuredRanges.some(([start, end]) => match.index >= start && match.index < end)) continue
+    located.push({ end: match.index + match[0].length, start: match.index, value: match[0] })
   }
   return located.sort((left, right) => left.start - right.start)
 }

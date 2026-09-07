@@ -84,15 +84,26 @@ test('empty and failed note generation are explicit no-op results', async () => 
   assert.deepEqual(failed, { kind: 'skipped', reason: 'summary_failed' })
 })
 
-test('source extraction keeps Markdown and JSON URLs exact while excluding document punctuation', () => {
+test('source extraction preserves delimiter-bounded Markdown and JSON URL values', () => {
   const markdown = 'https://example.test/report?region=uk&view=full#sources'
-  const json = 'https://api.example.test/v1/items?id=a%2Fb&limit=10'
+  const json = 'https://api.example.test/v1/items?id=a%2Fb&limit=10!'
   const raw = 'https://evidence.example.test/a_(b)'
+  const pathEndingPeriod = 'https://example.test/releases/v1.'
+  const pathEndingSemicolon = 'https://example.test/releases/v2;'
   const messages: ProviderMessage[] = [{
     role: 'tool',
     toolCallId: 'call-urls',
-    content: `[report](${markdown}). {"url":"${json}"}; also ${raw}.`,
+    content: `[report](${markdown}). {"url":"${json}"}; `
+      + `{"period":"${pathEndingPeriod}","semicolon":"${pathEndingSemicolon}"}; `
+      + `{"escaped":"https:\\/\\/escaped.example.test\\/path?ok=true!"}; also ${raw}.`,
   }]
 
-  assert.deepEqual(collectSourceUrls(messages), [markdown, json, raw])
+  assert.deepEqual(collectSourceUrls(messages), [
+    markdown,
+    json,
+    pathEndingPeriod,
+    pathEndingSemicolon,
+    'https://escaped.example.test/path?ok=true!',
+    `${raw}.`,
+  ])
 })
