@@ -90,12 +90,15 @@ test('source extraction preserves delimiter-bounded Markdown and JSON URL values
   const raw = 'https://evidence.example.test/a_(b)'
   const pathEndingPeriod = 'https://example.test/releases/v1.'
   const pathEndingSemicolon = 'https://example.test/releases/v2;'
+  const titled = 'https://example.test/path'
+  const titledBalanced = 'https://example.test/a_(b)'
   const messages: ProviderMessage[] = [{
     role: 'tool',
     toolCallId: 'call-urls',
     content: `[report](${markdown}). {"url":"${json}"}; `
       + `{"period":"${pathEndingPeriod}","semicolon":"${pathEndingSemicolon}"}; `
-      + `{"escaped":"https:\\/\\/escaped.example.test\\/path?ok=true!"}; also ${raw}.`,
+      + `{"escaped":"https:\\/\\/escaped.example.test\\/path?ok=true!"}; `
+      + `[titled](${titled} "Title") [balanced](${titledBalanced} 'Title'); also ${raw}.`,
   }]
 
   assert.deepEqual(collectSourceUrls(messages), [
@@ -104,6 +107,8 @@ test('source extraction preserves delimiter-bounded Markdown and JSON URL values
     pathEndingPeriod,
     pathEndingSemicolon,
     'https://escaped.example.test/path?ok=true!',
+    titled,
+    titledBalanced,
     `${raw}.`,
   ])
 })

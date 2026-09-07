@@ -129,8 +129,13 @@ const markdownUrls = (text: string): LocatedUrl[] => {
   const urls: LocatedUrl[] = []
   for (const match of text.matchAll(/\[[^\]]*]\(/g)) {
     const start = match.index + match[0].length
+    if (!text.startsWith('http://', start) && !text.startsWith('https://', start)) continue
     let depth = 1
     for (let cursor = start; cursor < text.length; cursor += 1) {
+      // A title follows the destination after whitespace. Decline this
+      // structured match; RAW_URL then retains the exact destination bytes up
+      // to that unambiguous whitespace delimiter.
+      if (depth === 1 && /\s/u.test(text[cursor]!)) break
       if (text[cursor] === '(') depth += 1
       if (text[cursor] !== ')') continue
       depth -= 1
