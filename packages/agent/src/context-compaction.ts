@@ -121,7 +121,50 @@ export const selectCompactionSlice = (
   }
 }
 
-const urlsIn = (text: string): string[] => text.match(/https?:\/\/[^\s<>"']+/g) ?? []
+type LocatedUrl = { end: number; start: number; value: string }
+
+const RAW_URL = /https?:\/\/[^\s<>"']+/g
+const MARKDOWN_URL = /\[[^\]]*]\((https?:\/\/[^\s<>"'()]+)\)/g
+
+// URL punctuation is only removed when it is a surrounding document delimiter.
+// Query strings, fragments, and balanced parentheses stay byte-for-byte intact.
+const withoutDocumentDelimiter = (value: string): string => {
+  let end = value.length
+  while (end > 0 && ['.', ',', ';', '!', ':'].includes(value[end - 1]!)) end -= 1
+  const pairs: Array<[string, string]> = [['(', ')'], ['[', ']'], ['{', '}']]
+  for (const [open, close] of pairs) {
+    while (
+      end > 0
+      && value[end - 1] === close
+      && value.slice(0, end).split(open).length < value.slice(0, end).split(close).length
+    ) end -= 1
+  }
+  return value.slice(0, end)
+}
+
+/**
+ * Extract source tokens without normalising their URL components. Markdown's
+ * closing delimiter and trailing prose punctuation are excluded structurally;
+ * raw and JSON URLs retain their query strings, fragments, and encoded bytes.
+ */
+const locatedUrlsIn = (text: string): LocatedUrl[] => {
+  const located: LocatedUrl[] = []
+  const markdownRanges: Array<[number, number]> = []
+  for (let match = MARKDOWN_URL.exec(text); match !== null; match = MARKDOWN_URL.exec(text)) {
+    const value = match[1]!
+    const start = match.index + match[0].indexOf(value)
+    located.push({ end: start + value.length, start, value })
+    markdownRanges.push([match.index, match.index + match[0].length])
+  }
+  for (let match = RAW_URL.exec(text); match !== null; match = RAW_URL.exec(text)) {
+    if (markdownRanges.some(([start, end]) => match.index >= start && match.index < end)) continue
+    const value = withoutDocumentDelimiter(match[0])
+    if (value) located.push({ end: match.index + value.length, start: match.index, value })
+  }
+  return located.sort((left, right) => left.start - right.start)
+}
+
+const urlsIn = (text: string): string[] => locatedUrlsIn(text).map(({ value }) => value)
 
 /**
  * The compactor only gives its model a bounded preview of each tool response,
@@ -150,10 +193,12 @@ const renderTranscript = (messages: ProviderMessage[]): string =>
         const sourceUrls = urlsIn(message.content)
         return [
           `[tool result ${message.toolCallId}]`,
-          fenceUntrusted('untrusted_compaction_source', preview),
-          ...(sourceUrls.length > 0
-            ? ['[source URLs copied verbatim from the complete result]', ...sourceUrls]
-            : []),
+          fenceUntrusted('untrusted_compaction_source', [
+            preview,
+            ...(sourceUrls.length > 0
+              ? ['[source URLs copied verbatim from the complete result]', ...sourceUrls]
+              : []),
+          ].join('\n')),
         ].join('\n')
       }
       if (message.role === 'assistant') {
