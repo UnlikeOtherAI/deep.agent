@@ -61,6 +61,21 @@ const result = await agent.run({
 // → { finalText, toolCalls, memoryWrites, recalled, iterations, exhaustedBudget, totalTokensUsed }
 ```
 
+## Compact retained context
+
+`compactContext` is a pure transcript-to-transcript library seam for a product's
+durable run executor. It preserves complete assistant/tool-result groups, asks
+the supplied utility-model callback for a dense rolling work-state note, and
+returns either rebuilt messages or an explicit skip reason. Tool-result previews
+are bounded, while every discovered HTTP(S) source URL is retained verbatim in
+encounter order, including URLs beyond the preview limit. The rebuilt note is
+fenced as untrusted data.
+
+The caller owns disclosure lineage, checkpoint persistence, retries and logging:
+the library neither receives nor writes product identity, privacy, or run state.
+`runContextCompaction` remains available for callers that need the original
+`ProviderMessage[] | null` callback shape.
+
 ## Tools & zod
 
 Define each tool with **`defineTool`** and import **`z` from `@deep/agent`** (not from your own `zod`):

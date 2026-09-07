@@ -81,12 +81,15 @@ export {
 
 export {
   runContextCompaction,
+  compactContext,
   selectCompactionSlice,
   buildCompactionPrompt,
   buildCompactedMessages,
+  collectSourceUrls,
   COMPACTION_NOTE_MARKER,
   COMPACTION_NOTE_FENCE_TAG,
   type CompactionSlice,
+  type ContextCompactionResult,
 } from './context-compaction.js'
 
 // Deterministic injection-eval harness (no LLM, no network) — fixtures + a
