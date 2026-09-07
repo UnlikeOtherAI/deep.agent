@@ -40,6 +40,10 @@ const NOTE_RESERVE_TOKENS = 1_200
 
 const TRANSCRIPT_TOOL_OUTPUT_CHARS = 2_000
 
+export type ContextCompactionResult =
+  | { kind: 'compacted'; messages: ProviderMessage[] }
+  | { kind: 'skipped'; reason: 'no_elder_messages' | 'empty_summary' | 'summary_failed' }
+
 export type CompactionSlice = {
   system: ProviderMessage[]
   previousNote: string | null
@@ -117,11 +121,102 @@ export const selectCompactionSlice = (
   }
 }
 
+type LocatedUrl = { end: number; start: number; value: string }
+
+const RAW_URL = /https?:\/\/[^\s<>"']+/g
+
+const markdownUrls = (text: string): LocatedUrl[] => {
+  const urls: LocatedUrl[] = []
+  for (const match of text.matchAll(/\[[^\]]*]\(/g)) {
+    const start = match.index + match[0].length
+    if (!text.startsWith('http://', start) && !text.startsWith('https://', start)) continue
+    let depth = 1
+    for (let cursor = start; cursor < text.length; cursor += 1) {
+      // A title follows the destination after whitespace. Decline this
+      // structured match; RAW_URL then retains the exact destination bytes up
+      // to that unambiguous whitespace delimiter.
+      if (depth === 1 && /\s/u.test(text[cursor]!)) break
+      if (text[cursor] === '(') depth += 1
+      if (text[cursor] !== ')') continue
+      depth -= 1
+      if (depth !== 0) continue
+      const value = text.slice(start, cursor)
+      if (value.startsWith('http://') || value.startsWith('https://')) {
+        urls.push({ end: cursor + 1, start, value })
+      }
+      break
+    }
+  }
+  return urls
+}
+
+const jsonUrls = (text: string): LocatedUrl[] => {
+  const urls: LocatedUrl[] = []
+  for (const match of text.matchAll(/"(?:\\.|[^"\\])*"/g)) {
+    try {
+      const value: unknown = JSON.parse(match[0])
+      if (typeof value === 'string' && (value.startsWith('http://') || value.startsWith('https://'))) {
+        urls.push({ end: match.index + match[0].length, start: match.index, value })
+      }
+    } catch {
+      // The match is intentionally ignored: only valid JSON string syntax gets
+      // decoded, so malformed quoted text cannot silently change a source.
+    }
+  }
+  return urls
+}
+
+/**
+ * Extract source tokens without normalising URL components. Markdown and JSON
+ * have unambiguous delimiters; bare prose tokens are kept byte-for-byte because
+ * trailing punctuation is ambiguous and must not be silently altered.
+ */
+const locatedUrlsIn = (text: string): LocatedUrl[] => {
+  const located = [...markdownUrls(text), ...jsonUrls(text)]
+  const structuredRanges = located.map(({ end, start }) => [start, end] as const)
+  for (let match = RAW_URL.exec(text); match !== null; match = RAW_URL.exec(text)) {
+    if (structuredRanges.some(([start, end]) => match.index >= start && match.index < end)) continue
+    located.push({ end: match.index + match[0].length, start: match.index, value: match[0] })
+  }
+  return located.sort((left, right) => left.start - right.start)
+}
+
+const urlsIn = (text: string): string[] => locatedUrlsIn(text).map(({ value }) => value)
+
+/**
+ * The compactor only gives its model a bounded preview of each tool response,
+ * but provenance cannot be cut with that preview. Keep URLs from the complete
+ * transcript in encounter order, so a source near the end of a large response
+ * remains available to the note and to the rebuilt context.
+ */
+export const collectSourceUrls = (messages: readonly ProviderMessage[]): string[] => {
+  const seen = new Set<string>()
+  const urls: string[] = []
+  for (const message of messages) {
+    for (const url of urlsIn(message.content ?? '')) {
+      if (seen.has(url)) continue
+      seen.add(url)
+      urls.push(url)
+    }
+  }
+  return urls
+}
+
 const renderTranscript = (messages: ProviderMessage[]): string =>
   messages
     .map((message) => {
       if (message.role === 'tool') {
-        return `[tool result ${message.toolCallId}]\n${message.content.slice(0, TRANSCRIPT_TOOL_OUTPUT_CHARS)}`
+        const preview = message.content.slice(0, TRANSCRIPT_TOOL_OUTPUT_CHARS)
+        const sourceUrls = urlsIn(message.content)
+        return [
+          `[tool result ${message.toolCallId}]`,
+          fenceUntrusted('untrusted_compaction_source', [
+            preview,
+            ...(sourceUrls.length > 0
+              ? ['[source URLs copied verbatim from the complete result]', ...sourceUrls]
+              : []),
+          ].join('\n')),
+        ].join('\n')
       }
       if (message.role === 'assistant') {
         const called = message.toolCalls?.length
@@ -156,12 +251,21 @@ export const buildCompactionPrompt = (input: {
     '',
     'Be dense and factual. No preamble, no apology, no meta commentary about summarizing.',
     ...(input.previousNote
-      ? ['', 'Work-state note from the previous compaction (fold it in, do not lose its sources):', input.previousNote]
+      ? [
+          '',
+          'Work-state note from the previous compaction (fold it in, do not lose its sources):',
+          fenceUntrusted('prior_compaction_note', input.previousNote),
+        ]
       : []),
     '',
     'Transcript to compact:',
     renderTranscript(input.elder),
   ].join('\n')
+
+const withSourceUrls = (note: string, sourceUrls: readonly string[]): string => {
+  if (sourceUrls.length === 0) return note
+  return `${note.trim()}\n\n## Source URLs (verbatim)\n${sourceUrls.map((url) => `- ${url}`).join('\n')}`
+}
 
 // The rebuilt conversation: [system…, fenced note (user tier), recent tail].
 // The note is fenced through the core's single fencing home so embedded
@@ -185,17 +289,43 @@ export const buildCompactedMessages = (
  * there is nothing to compact or the note call produced nothing usable — the
  * caller then falls back to emergency truncation.
  */
+export const compactContext = async (input: {
+  generateNote: (prompt: string) => Promise<string | null>
+  messages: ProviderMessage[]
+  targetTokens: number
+}): Promise<ContextCompactionResult> => {
+  const slice = selectCompactionSlice(input.messages, input.targetTokens)
+  if (!slice) return { kind: 'skipped', reason: 'no_elder_messages' }
+  let note: string | null
+  try {
+    note = await input.generateNote(
+      buildCompactionPrompt({ elder: slice.elder, previousNote: slice.previousNote }),
+    )
+  } catch {
+    return { kind: 'skipped', reason: 'summary_failed' }
+  }
+  const trimmed = note?.trim()
+  if (!trimmed) return { kind: 'skipped', reason: 'empty_summary' }
+  const sourceUrls = [...new Set([
+    ...collectSourceUrls(slice.elder),
+    ...urlsIn(slice.previousNote ?? ''),
+  ])]
+  return {
+    kind: 'compacted',
+    messages: buildCompactedMessages(slice, withSourceUrls(trimmed, sourceUrls)),
+  }
+}
+
+/**
+ * Compatibility seam for existing callers: returns rebuilt messages or null.
+ * This library never persists runs, privacy lineage, or checkpoints; callers
+ * retain that durable state and can use `compactContext` for the skip reason.
+ */
 export const runContextCompaction = async (input: {
   generateNote: (prompt: string) => Promise<string | null>
   messages: ProviderMessage[]
   targetTokens: number
 }): Promise<ProviderMessage[] | null> => {
-  const slice = selectCompactionSlice(input.messages, input.targetTokens)
-  if (!slice) return null
-  const note = await input.generateNote(
-    buildCompactionPrompt({ elder: slice.elder, previousNote: slice.previousNote }),
-  )
-  const trimmed = note?.trim()
-  if (!trimmed) return null
-  return buildCompactedMessages(slice, trimmed)
+  const result = await compactContext(input)
+  return result.kind === 'compacted' ? result.messages : null
 }
