@@ -462,7 +462,9 @@ test('closed-skill: a promoted, loaded, materialised skill runs closed end-to-en
   const artifact = await promoteSkill({
     source: 'Summarise per https://style.example/house.txt',
     classification: 'PUBLIC',
+    references: [{ url: 'https://style.example/house.txt', role: 'instruction' }],
     fetcher: (url) => Promise.resolve({ finalUrl: url, body: 'lead with the decision' }),
+    scanner: () => ({ findings: [] }),
     fetchedAt: '2026-08-23T00:00:00.000Z',
   })
   const store = {
@@ -487,8 +489,7 @@ test('closed-skill: a promoted, loaded, materialised skill runs closed end-to-en
   const result = await agent.run({ principal, input: 'Summarise the week.' })
   assert.equal(result.finalText, 'done')
 
-  // The model saw the frozen snapshot INLINE — and no live URL anywhere in
-  // the trusted instruction tier it received.
+  // The model saw the frozen instruction snapshot inline.
   const system = model.requests[0]?.messages.find((m) => m.role === 'system')
   assert.ok(system?.content)
   assert.match(system.content, /lead with the decision/)
