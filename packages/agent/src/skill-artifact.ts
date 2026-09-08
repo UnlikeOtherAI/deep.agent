@@ -8,6 +8,8 @@ const EXTERNAL_URL_PATTERN = /\bhttps?:\/\/[^\s"'<>)\]]+/gi
 export const MAX_SKILL_SOURCE_BYTES = 512 * 1024
 export const MAX_SNAPSHOT_BYTES = 512 * 1024
 export const MAX_ARTIFACT_BYTES = 4 * 1024 * 1024
+/** Covers expanded instruction text too; frozen input bounds alone do not bound DAG expansion. */
+export const MAX_MATERIALIZED_SKILL_BYTES = 4 * 1024 * 1024
 export const MAX_SKILL_REFERENCES = 64
 export const MAX_INSTRUCTION_REFERENCE_DEPTH = 8
 
@@ -32,7 +34,9 @@ const ScanAuditSchema = z.object({
   passed: z.literal(true),
   findings: z.array(z.string()),
   scanner: z.object({ id: z.string().min(1), version: z.string().min(1).optional() }).optional(),
-}).strict()
+}).strict().refine((audit) => audit.findings.length === 0, {
+  message: 'a passed scan cannot carry findings',
+})
 export type SkillScanAudit = z.infer<typeof ScanAuditSchema>
 
 const ScannerResultSchema = z.object({
@@ -71,11 +75,11 @@ export const SkillArtifactSchema = z.object({
   source: z.string(),
   classification: z.enum(['PUBLIC', 'LICENSED', 'TENANT', 'RESTRICTED']),
   sourceScan: ScanAuditSchema,
-  snapshots: z.array(SkillSnapshotSchema),
+  snapshots: z.array(SkillSnapshotSchema).max(MAX_SKILL_REFERENCES),
   manifest: z.object({
     version: z.literal(2),
     sourceHash: z.string().regex(/^[0-9a-f]{64}$/),
-    references: z.array(ManifestReferenceSchema),
+    references: z.array(ManifestReferenceSchema).max(MAX_SKILL_REFERENCES),
     seal: z.string().regex(/^[0-9a-f]{64}$/),
   }).strict(),
 }).strict()
@@ -136,17 +140,20 @@ type Graph = Map<string, readonly string[]>
 
 const assertAcyclicAndBounded = (graph: Graph): void => {
   const visiting = new Set<string>()
-  const visited = new Set<string>()
-  const visit = (url: string, depth: number): void => {
-    if (depth > MAX_INSTRUCTION_REFERENCE_DEPTH) throw new SkillReferenceError('skill promotion failed: instruction reference nesting is too deep')
+  const remainingDepth = new Map<string, number>()
+  const visit = (url: string): number => {
     if (visiting.has(url)) throw new SkillReferenceError('skill promotion failed: cyclic instruction reference')
-    if (visited.has(url)) return
+    const knownDepth = remainingDepth.get(url)
+    if (knownDepth !== undefined) return knownDepth
     visiting.add(url)
-    for (const child of graph.get(url) ?? []) visit(child, depth + 1)
+    let depth = 1
+    for (const child of graph.get(url) ?? []) depth = Math.max(depth, 1 + visit(child))
     visiting.delete(url)
-    visited.add(url)
+    if (depth > MAX_INSTRUCTION_REFERENCE_DEPTH) throw new SkillReferenceError('skill promotion failed: instruction reference nesting is too deep')
+    remainingDepth.set(url, depth)
+    return depth
   }
-  for (const url of graph.keys()) visit(url, 1)
+  for (const url of graph.keys()) visit(url)
 }
 
 const canonicalSealInput = (artifact: Omit<SkillArtifact, 'manifest'> & { manifest: Omit<SkillArtifact['manifest'], 'seal'> }): string =>
@@ -226,6 +233,7 @@ export const promoteSkill = async (input: PromoteSkillInput): Promise<SkillArtif
 }
 
 const artifactReferenceMap = (artifact: SkillArtifact): Map<string, z.infer<typeof ManifestReferenceSchema>> => {
+  if (artifact.manifest.references.length > MAX_SKILL_REFERENCES) throw new SkillContentMismatchError('skill artifact has too many reference declarations')
   const map = new Map(artifact.manifest.references.map((reference) => [reference.url, reference]))
   if (map.size !== artifact.manifest.references.length) throw new SkillContentMismatchError('skill artifact has duplicate reference declarations')
   return map

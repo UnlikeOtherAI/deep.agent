@@ -5,10 +5,13 @@ import {
   assertClosedInstructions,
   findExternalReferences,
   hashSkillContent,
+  hashSkillArtifact,
   loadSkillArtifact,
   materializeSkillArtifact,
   materializeSkillInstructions,
   MAX_SKILL_SOURCE_BYTES,
+  MAX_MATERIALIZED_SKILL_BYTES,
+  MAX_SKILL_REFERENCES,
   MAX_SNAPSHOT_BYTES,
   promoteSkill,
   resolveSkillSnapshot,
@@ -106,6 +109,14 @@ test('instruction references remain frozen after upstream changes', async () => 
   assert.doesNotMatch(materializeSkillInstructions(artifact), /poisoned/)
 })
 
+test('fetch failures reject promotion and redirect destinations remain pinned', async () => {
+  await assert.rejects(promote('Read https://example.com/missing', okFetcher({})), SkillReferenceError)
+  const artifact = await promote('Read https://short.example/x', (_url) => Promise.resolve({
+    finalUrl: 'https://cdn.example/frozen', body: 'frozen redirected content',
+  }))
+  assert.equal(artifact.snapshots[0]?.finalUrl, 'https://cdn.example/frozen')
+})
+
 test('nested instruction references are scanned, frozen, and expanded without network at runtime', async () => {
   const root = 'https://example.com/root'
   const child = 'https://example.com/child'
@@ -131,9 +142,47 @@ test('nested undeclared links, cycles, and oversized source/snapshots fail close
   await assert.rejects(promote(`Read ${root}`, okFetcher({ [root]: 'x'.repeat(MAX_SNAPSHOT_BYTES + 1) })), SkillReferenceError)
 })
 
+test('shared tails use the longest DAG path even when a short branch is visited first', async () => {
+  const short = 'https://example.com/short'
+  const long = 'https://example.com/long'
+  const shared = 'https://example.com/shared'
+  const tailOne = 'https://example.com/tail-one'
+  const tailTwo = 'https://example.com/tail-two'
+  const chain = Array.from({ length: 5 }, (_, index) => `https://example.com/long-${index}`)
+  const bodies: Record<string, string> = {
+    [short]: shared, [shared]: tailOne, [tailOne]: tailTwo, [tailTwo]: 'leaf', [long]: chain[0]!,
+  }
+  for (const [index, url] of chain.entries()) bodies[url] = chain[index + 1] ?? shared
+  await assert.rejects(promoteSkill({
+    source: `Read ${short} then ${long}`,
+    classification: 'PUBLIC',
+    references: refs(tailTwo, tailOne, shared, short, long, ...chain),
+    fetcher: okFetcher(bodies), scanner: okScanner,
+  }), SkillReferenceError)
+})
+
+test('materialization preserves URL punctuation and stops fanout before exceeding its output budget', async () => {
+  const url = 'https://example.com/rule'
+  const punctuationArtifact = await promote(`Read ${url}.`, okFetcher({ [url]: 'frozen rule' }))
+  const punctuationText = materializeSkillInstructions(punctuationArtifact)
+  assert.match(punctuationText, /\]\.$/)
+  assert.doesNotMatch(punctuationText, /https:\/\/example\.com\/rule/)
+
+  const child = 'https://example.com/child'
+  const roots = Array.from({ length: 17 }, (_, index) => `https://example.com/root-${index}`)
+  const fanoutBodies: Record<string, string> = { [child]: 'x'.repeat(MAX_MATERIALIZED_SKILL_BYTES / 16) }
+  for (const root of roots) fanoutBodies[root] = child
+  const fanout = await promoteSkill({
+    source: roots.join(' '), classification: 'PUBLIC', references: refs(...roots, child),
+    fetcher: okFetcher(fanoutBodies), scanner: okScanner,
+  })
+  assert.throws(() => materializeSkillInstructions(fanout), SkillRuntimeFetchError)
+})
+
 test('legacy or changed role/scan/manifest data fails verification', async () => {
   const artifact = await promote('Read https://example.com/x', okFetcher({ 'https://example.com/x': 'frozen' }))
   const edits: unknown[] = [
+    { ...artifact, classification: 'RESTRICTED' },
     { ...artifact, sourceScan: undefined },
     { ...artifact, manifest: { ...artifact.manifest, version: 1 } },
     { ...artifact, manifest: { ...artifact.manifest, references: [] } },
@@ -143,6 +192,13 @@ test('legacy or changed role/scan/manifest data fails verification', async () =>
     { ...artifact, manifest: { ...artifact.manifest, seal: '0'.repeat(64) } },
   ]
   for (const edit of edits) assert.throws(() => verifySkillArtifact(edit as SkillArtifact))
+
+  const passedWithFindings: SkillArtifact = {
+    ...artifact,
+    sourceScan: { ...artifact.sourceScan, findings: ['ignored warning'] },
+  }
+  passedWithFindings.manifest = { ...passedWithFindings.manifest, seal: hashSkillArtifact(passedWithFindings) }
+  assert.throws(() => verifySkillArtifact(passedWithFindings))
 })
 
 test('runtime resolves only content-addressed instruction snapshots and never fetches', async () => {
@@ -155,6 +211,35 @@ test('runtime resolves only content-addressed instruction snapshots and never fe
   assert.throws(() => verifyMaterializedSkillInstructions(Object.freeze({
     artifact, artifactHash: '0'.repeat(64), contentHash: '0'.repeat(64), text: 'forged',
   })), SkillRuntimeFetchError)
+
+  const tampered: SkillArtifact = { ...artifact, source: 'edited source' }
+  let reads = 0
+  await assert.rejects(loadSkillArtifact(tampered, {
+    get: () => { reads += 1; return Promise.resolve({ body: 'frozen' }) },
+  }))
+  assert.equal(reads, 0)
+  assert.throws(() => verifySkillArtifact({
+    ...artifact, snapshots: [{ ...artifact.snapshots[0]!, body: 'swapped body' }],
+  }), SkillContentMismatchError)
+})
+
+test('stored artifacts over reference or snapshot byte limits fail before a store read', async () => {
+  const artifact = await promote('Read https://example.com/x', okFetcher({ 'https://example.com/x': 'frozen' }))
+  const overReferences: SkillArtifact = {
+    ...artifact,
+    manifest: { ...artifact.manifest, references: Array.from({ length: MAX_SKILL_REFERENCES + 1 }, () => artifact.manifest.references[0]!) },
+  }
+  const overSnapshot: SkillArtifact = {
+    ...artifact,
+    snapshots: [{ ...artifact.snapshots[0]!, body: 'x'.repeat(MAX_SNAPSHOT_BYTES + 1) }],
+  }
+  for (const candidate of [overReferences, overSnapshot]) {
+    let reads = 0
+    await assert.rejects(loadSkillArtifact(candidate, {
+      get: () => { reads += 1; return Promise.resolve(undefined) },
+    }))
+    assert.equal(reads, 0)
+  }
 })
 
 test('closed assertion only rejects instruction URLs, never declared data URLs', () => {

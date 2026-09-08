@@ -5,6 +5,7 @@ import {
   hashSkillArtifact,
   hashSkillContent,
   loadSkillArtifact,
+  MAX_MATERIALIZED_SKILL_BYTES,
   SkillContentMismatchError,
   SkillRuntimeFetchError,
   SkillArtifactSchema,
@@ -53,29 +54,51 @@ const freezeSkillArtifact = (artifact: SkillArtifact): SkillArtifact => Object.f
   }),
 }) as SkillArtifact
 
+const URL_CANDIDATE_PATTERN = /\bhttps?:\/\/[^\s"'<>)\]]+/gi
+const TRAILING_URL_PUNCTUATION = /[.,;:!?]+$/
+
 /** Inline frozen instruction snapshots while preserving declared data/citation URLs. */
 export const materializeSkillInstructions = (artifact: SkillArtifact): string => {
   const verified = verifySkillArtifact(artifact)
   const references = new Map(verified.manifest.references.map((reference) => [reference.url, reference]))
   const snapshots = new Map(verified.snapshots.map((snapshot) => [snapshot.url, snapshot]))
+  const chunks: string[] = []
+  let usedBytes = 0
+  const append = (value: string): void => {
+    const nextBytes = Buffer.byteLength(value, 'utf8')
+    if (usedBytes + nextBytes > MAX_MATERIALIZED_SKILL_BYTES) {
+      throw new SkillRuntimeFetchError('closed-skill violation: materialized instructions exceed their byte budget')
+    }
+    usedBytes += nextBytes
+    chunks.push(value)
+  }
   const inline = (url: string, trail: readonly string[] = []): string => {
     if (trail.includes(url)) throw new SkillRuntimeFetchError('closed-skill violation: cyclic instruction reference')
     const snapshot = snapshots.get(url)
     if (!snapshot) throw new SkillRuntimeFetchError(`closed-skill violation: instruction snapshot missing: ${url}`)
-    const inlined = [
-      `[snapshot sha256:${snapshot.hash} — captured and scanned at promotion (${snapshot.fetchedAt}); the URL it replaces lives in the artifact manifest and is never revisited at runtime]`,
-      snapshot.body.replace(/\bhttps?:\/\/[^\s"'<>)\]]+/gi, (candidate) => {
-        const urlToken = candidate.replace(/[.,;:!?]+$/, '')
-        return references.get(urlToken)?.role === 'instruction' ? inline(urlToken, [...trail, url]) : candidate
-      }),
-      `[end snapshot sha256:${snapshot.hash}]`,
-    ].join('\n')
-    return inlined
+    append(`[snapshot sha256:${snapshot.hash} — captured and scanned at promotion (${snapshot.fetchedAt}); the URL it replaces lives in the artifact manifest and is never revisited at runtime]\n`)
+    inlineText(snapshot.body, [...trail, url])
+    append(`\n[end snapshot sha256:${snapshot.hash}]`)
+    return ''
   }
-  const instructions = verified.source.replace(/\bhttps?:\/\/[^\s"'<>)\]]+/gi, (candidate) => {
-    const url = candidate.replace(/[.,;:!?]+$/, '')
-    return references.get(url)?.role === 'instruction' ? inline(url) : candidate
-  })
+  const inlineText = (text: string, trail: readonly string[]): void => {
+    let cursor = 0
+    const urlPattern = new RegExp(URL_CANDIDATE_PATTERN)
+    for (let match = urlPattern.exec(text); match !== null; match = urlPattern.exec(text)) {
+      append(text.slice(cursor, match.index))
+      const candidate = match[0]
+      const url = candidate.replace(TRAILING_URL_PUNCTUATION, '')
+      const suffix = candidate.slice(url.length)
+      if (references.get(url)?.role === 'instruction') {
+        inline(url, trail)
+        if (suffix) append(suffix)
+      } else append(candidate)
+      cursor = match.index + candidate.length
+    }
+    append(text.slice(cursor))
+  }
+  inlineText(verified.source, [])
+  const instructions = chunks.join('')
   return assertClosedInstructions(instructions, verified.manifest.references)
 }
 
