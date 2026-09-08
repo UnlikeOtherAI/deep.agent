@@ -76,6 +76,39 @@ the library neither receives nor writes product identity, privacy, or run state.
 `runContextCompaction` remains available for callers that need the original
 `ProviderMessage[] | null` callback shape.
 
+Nessie has not adopted `@deep/agent` as its runner. A future Nessie adapter may
+use this standalone compaction helper while retaining Nessie's existing Ledger,
+run lifecycle, disclosure and checkpoint ownership; that narrow reuse is not a
+migration of its worker or memory system.
+
+## Bounded learning proposals
+
+`distilLearning` and `verifyLearning` are standalone helpers for a product that
+already has authorized source bytes and a metered model adapter. The product
+passes typed evidence and existing document versions, then persists or applies
+the returned proposal through its own conditional-write and approval paths.
+The helpers never receive storage, queue, network, ACL or approval capability.
+
+`LearningProposal` can record `no-change`, propose new Markdown, or revise an
+included document at its exact base version. Its document roles are
+`knowledge`, `template`, `example`, `procedure` and `experience`; core identity
+and working-rule documents are intentionally outside the automatic role union.
+Evidence references are validated against the whole records selected into the
+bounded model context. A proposal can reference caller-derived independently
+observed outcomes, but cannot assert a success status itself; a separate
+`verifyLearning` pass decides whether support is sufficient.
+
+The default budget uses the package's approximate message estimator and framing
+reserve. Pass `countTokens` when the model adapter can count the complete
+messages more exactly. The returned `LearningContextSelection` is audit data,
+not a capability or authorization grant; reload and reauthorize every source,
+document and base version immediately before persistence.
+
+Nessie is not yet a consumer of these helpers. Its planned adapter remains
+responsible for entitlement, disclosure basis, Ledger attribution, durable
+queueing, source resolution, document persistence and review UI. No
+remember.ninja credential, dual write, or `createAgent` migration is involved.
+
 ## Tools & zod
 
 Define each tool with **`defineTool`** and import **`z` from `@deep/agent`** (not from your own `zod`):
@@ -121,7 +154,7 @@ await agent.approve({ proposalId, approver })                // green-light → 
 ## What each product supplies vs gets
 
 - **Supplies:** `product` id, `sso` config, `memory` credentials, a `gate` policy, its `tools` (domain), optional `objectives`.
-- **Gets:** the self-improving loop, per-principal memory, principal resolution + tenancy, gate + classification enforcement, tool orchestration + governance, the MCP surface.
+- **Gets:** bounded learning helpers, per-principal memory, principal resolution + tenancy, gate + classification enforcement, tool orchestration + governance, the MCP surface. A product owns persistence and automatic application of the documented learning loop.
 
 ## Integration status — Nessie is NOT yet a consumer
 

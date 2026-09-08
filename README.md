@@ -29,7 +29,7 @@ The GitHub dependency needs nothing else: pnpm clones the repo, `prepare` builds
 
 ## What you get
 
-- **A self-improving agent** — an *experience* loop (structured reasoning + outcome tracking → re-ranked recall, confidence calibration, pattern extraction, supersession) and a *skills* loop (acquire → promote → evaluate → share). → [docs/self-improving.md](docs/self-improving.md)
+- **Bounded learning helpers** — typed, evidence-grounded proposal and independent-verification seams for a product-owned learning loop. The full experience and skills loops remain the documented target architecture. → [docs/self-improving.md](docs/self-improving.md)
 - **Server-side memory** via the **remember.ninja** API — per-principal, namespaced per product; the lock-in. → [docs/memory.md](docs/memory.md)
 - **Identity & data separation** from the shared SSO — principals (org / team / user), the local redaction **gate** + audit, and the **PUBLIC / LICENSED / TENANT / RESTRICTED** classification wall, identical across products. → [docs/identity-and-data-separation.md](docs/identity-and-data-separation.md)
 - **Tool orchestration** — one orchestrator + tools / sub-agents (incl. MCP) and the **propose → approve → act** governance primitive. → [docs/tools.md](docs/tools.md)
