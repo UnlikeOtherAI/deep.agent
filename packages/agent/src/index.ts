@@ -206,6 +206,32 @@ export {
   type ProvenanceGateConfig,
 } from './memory-write-gate.js'
 
+export {
+  distilLearning,
+  verifyLearning,
+  selectLearningContext,
+  LEARNING_DOCUMENT_ROLES,
+  LearningInputError,
+  LearningProposalError,
+  type LearningDocumentRole,
+  type LearningEvidenceKind,
+  type LearningEvidenceProvenance,
+  type LearningOutcomeObservation,
+  type LearningEvidence,
+  type LearningDocument,
+  type LearningContextSelection,
+  type LearningProposal,
+  type LearningNoChangeProposal,
+  type LearningNewDocumentProposal,
+  type LearningRevisionProposal,
+  type LearningVerification,
+  type LearningInference,
+  type LearningTokenCounter,
+  type DistilLearningInput,
+  type VerifyLearningInput,
+  type DistilledLearning,
+} from './learning.js'
+
 // Re-export the dependency packages so a product can import everything from
 // `@deep/agent` (the architecture's "single package re-exporting the modules"
 // starting point — split later when a consumer needs one independently).

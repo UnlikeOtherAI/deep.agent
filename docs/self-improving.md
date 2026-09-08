@@ -1,6 +1,36 @@
 # deep.agent — Self-Improving Agents
 
-The agent gets measurably better with use — **per principal, per product** — from **outcomes**, not from more prompting. Two outcome-driven loops (adopted from [nessie](https://github.com/UnlikeOtherAI/nessie)), both built on the server-side memory ([memory.md](memory.md)). deep.agent is the shared home, so **every product that imports it self-improves the same way**.
+The target is an agent that gets measurably better with use — **per principal,
+per product** — from **outcomes**, not more prompting. The two outcome-driven
+loops below are adopted from [nessie](https://github.com/UnlikeOtherAI/nessie)
+and use server-side memory ([memory.md](memory.md)); their product persistence
+and automatic application are not yet shipped by this package.
+
+## Current implementation status
+
+The full experience and skills loops below are the target architecture, not a
+claim that this package persists or automatically applies them today. The
+shipped `@deep/agent` learning seam is deliberately small: `distilLearning`,
+`verifyLearning` and `selectLearningContext` accept caller-authorized evidence
+and documents, use a metered injected inference callback, and return a typed
+proposal or verification. They do not read or write a store, schedule work,
+resolve entitlement, compute disclosure, grant a capability, or apply a
+document revision. The product owns those operations and its durable outcome
+records.
+
+In particular, a producer's output cannot certify itself. A proposal cannot
+assert an outcome status; it can cite only caller-derived independently observed
+outcome evidence, and a separate verifier pass judges the support and stated
+uncertainty. The bounded selector includes complete records only and reports
+omitted IDs rather than truncating source qualifications. This is a reusable
+foundation for a product's learning loop, not a second memory authority or a
+remember.ninja integration.
+
+The default bound uses the core's approximate message token estimator plus a
+small framing reserve. A product with provider-aware accounting can inject its
+own counter for the complete inference messages. Neither returned selection nor
+its source IDs is an authorization token: the product reloads and rechecks
+access, deletion and version state before it persists or applies a proposal.
 
 > Memory without reasoning + outcomes is a **lookup table, not experience**. remember.ninja stores *why* (provenance); nessie's model adds **structure + outcome tracking**, closing the loop: record *why* the agent did something, track *whether it worked*, and let that re-rank what it recalls and trusts next time. **This is the mechanism behind the moat.**
 
@@ -35,7 +65,7 @@ The loop needs a scorecard, or "self-improving" optimises the wrong thing. For a
 
 **Corrections are the promotion signal.** A *repeated* correction of the same kind on the same output class is the concrete trigger that proposes a new skill (Loop 2) — surfaced for approval, never auto-applied.
 
-## How it's wired
+## Target product wiring
 
 - On the **server-side per-principal memory** (remember.ninja) — experience + skills are part of that memory, namespaced per product, and (for inputs from the user's world) fed **only** through the gate ([identity-and-data-separation.md](identity-and-data-separation.md)).
 - **Outcome-driven, not engagement-driven** — the make-or-break requirement: weight on whether it *mattered / was acted on*, not what was clicked.
