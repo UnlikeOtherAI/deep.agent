@@ -1,6 +1,8 @@
 # deep.agent — Context and caching
 
-Plan, 2026-09-29, against `origin/main` at `1fd3d43`. No code yet.
+Plan, 2026-09-29, against `origin/main` at `1fd3d43`. D1 (sections 1, 3, 4)
+is built; where the build settled a detail the plan left open, this file says
+so in place.
 
 Every product that runs an agent needs the same four things the same way: a
 prompt laid out so a provider's cache is hit on nearly every call, one
@@ -68,12 +70,19 @@ export type ContextPlan = {
 export class ContextPlanError extends Error {}   // S > 0.75 × I: refuse, never floor
 export const CONTEXT_TRIGGER_FRACTION = 0.75
 export const CONTEXT_TARGET_FRACTION = 0.5
+/** The three numbers a compaction reads; a consumer pinning its own plan supplies exactly these. */
+export type ContextThresholds = Pick<ContextPlan, 'availableTokens' | 'triggerTokens' | 'targetTokens'>
+export const defaultOutputReserveTokens = (windowTokens: number): number
 ```
 
 `contextWindowForModel` and the table stay. The 25 % floor goes: a schema
 payload that leaves under a quarter of the input budget is a bug the caller
 must see, and `runAgenticLoop` lets the error surface as any setup error.
-`createCompactionGovernor` reads `triggerTokens` as before.
+`createCompactionGovernor` reads `triggerTokens` as before. `ContextPlan` is
+`ContextThresholds` plus the five new numbers; `runAgenticLoop`'s
+`contextPlan` accepts either, so a consumer that pins today's three numbers
+keeps compiling. A window, reserve or cap that is not a positive number, or
+a reserve at or above the usable window, is a `ContextPlanError` too.
 
 Tests: the worked table (100k, 128k, 200k, 400k, 1M) with `S` = 10,000; the
 cap binding only above 200k; the reserve at both ends of its `min`; a
@@ -170,9 +179,30 @@ The packer: greedy in item order, sizing every candidate request with
 splitting at the request cap, refusing a single item that cannot fit alone
 as `too_large`, running requests under one concurrency limit and one
 deadline (an `AbortSignal` the helper creates and passes to `decide`). It
-never throws: every failure is an outcome. `rank` reads one choice question
-per batch as a distribution and runs a final round of each batch's survivors
+never throws on its own account: every helper-side failure — oversize, the
+deadline, a missing answer — is an outcome. A `decide` that **throws** is the
+transport's deliberate fatal signal (out of credits, say): the helper aborts
+the requests in flight and lets it propagate, which is what lets a product
+rethrow what must not be swallowed. `rank` reads one choice question per
+batch as a distribution and runs a final round of each batch's survivors
 above `batchSize`.
+
+Settled by the build:
+
+- The `none` option's id is the exported `PICK_NONE` (`'none'`), reserved:
+  `pickQuestion` refuses a caller option with that id, and `readPick` returns
+  a sure `none` as `null`. Duplicate option or item ids are a programming
+  error and throw `TypeError`.
+- `readChecks` reports the other side from the distribution when the
+  transport gives both, else `1 − p`.
+- `rank` is all-or-nothing: a ranking over a subset is not the ranking asked
+  for, so any failed request makes the result `outcome: 'unavailable'` with
+  a `reason`. A batch holds at most `limits.maxOptions − 1` candidates, since
+  `none` takes one option. `checkEach` and `rank` also take `signal` and
+  `concurrency`.
+- The packer and the runner are exported (`packDecisionRequests`,
+  `runDecisionRequests`) for a caller that folds its own questions into one
+  request and still wants the caps and the deadline honoured.
 
 Tests: a fake decider with a byte-counting `measure` — 40 items over a 12 KB
 state land in the predicted number of requests, each under both caps; one
@@ -207,7 +237,11 @@ export const shrinkToolSet = (input: {
 
 `shrinkToolSet` drops every id with no call since the watermark, then, while
 the set still exceeds the budget, the least recently called first. Order is
-the caller's (`ids` sorted by construction there).
+the caller's (`ids` sorted by construction there). `never` ids are kept
+whatever their recency. `pinned` is every id the seed admitted, restores
+included: a restored id the model releases would cost the next run the same
+second miss a preload would, so the pin covers both; the model releases only
+what it loaded itself.
 
 Tests: restores within the full budget while seeds are cut at the seed
 budget in request order; unknown ids; a no-op on a non-empty set; the
@@ -299,6 +333,12 @@ the new modules like any other.
   plan: compaction fires a little earlier and rebuilds a little smaller. One
   boundary has one number; a consumer that wants the old numbers passes its
   own `contextPlan`, which the loop already accepts.
+- **The default plan takes the answer's room out first.** `buildContextPlan`
+  subtracts the output reserve (8 % of the window, at most 16,384 tokens)
+  before the schemas, so on the default 100k window the transcript's budget
+  is 77,000 tokens where it was 85,000, and the trigger 57,750 where it was
+  68,000. A consumer that reserved nothing before gains the room its answer
+  needed all along; one that wants no reserve passes `outputReserveTokens: 0`.
 - **`trimConversationToFit` no longer hoists system messages** to the front
   and keeps a pinned turn when asked. A transcript whose system messages are
   already first — every current consumer's — renders identically.

@@ -81,6 +81,75 @@ use this standalone compaction helper while retaining Nessie's existing Ledger,
 run lifecycle, disclosure and checkpoint ownership; that narrow reuse is not a
 migration of its worker or memory system.
 
+## Size the window: three budgets
+
+`buildContextPlan` turns one window into the numbers a run needs, once
+([context-caching.md → Window arithmetic](context-caching.md#1-window-arithmetic-three-budgets-context-windowts)):
+
+```ts
+import { buildContextPlan, ContextPlanError } from '@deep/agent'
+
+const plan = buildContextPlan({
+  model: 'claude-sonnet-4',          // or `windowTokens`, a window the product discovered
+  toolSchemaTokens: 10_000,          // S: the schemas this request carries
+  accumulationCapTokens: 200_000,    // optional: the most conversation ever kept across runs
+})
+// plan.totalTokens 170_000 · outputReserveTokens 16_000 · inputTokens 154_000
+// plan.availableTokens 144_000 · triggerTokens 108_000 · targetTokens 72_000
+// plan.conversationTriggerTokens / conversationTargetTokens: the same pair under the cap
+```
+
+The output reserve defaults to `min(16_384, floor(window × 0.08))`; pass
+`outputReserveTokens` to set it. Schemas past three quarters of the input
+budget throw `ContextPlanError` — the plan never floors over an impossible
+request. `runAgenticLoop` builds this plan when none is given and accepts
+either a full plan or just the three thresholds (`availableTokens`,
+`triggerTokens`, `targetTokens`).
+
+## Decide with a classifier
+
+`ChoiceDecider` is the seam for a product's decision model — one request of
+choice questions over a shared state, answered with a probability per option.
+The product implements `limits`, `measure` (its exact serializer) and
+`decide`; the helper owns the framing, the thresholds' reading, the packing
+and one concurrency limit with one deadline:
+
+```ts
+import { checkEach, pickOne, rank, excerpt } from '@deep/agent'
+
+const picked = await pickOne(decider, {
+  instructions: 'Which skill fits this request?',
+  options: skills.map((s) => ({ id: s.id, text: s.summary })),
+  none: 'No skill fits',
+  state: { request: excerpt(text, 600) },
+  minimum: 0.7,
+})
+// { outcome: 'sure', value: 'skill-id' | null } | { outcome: 'unsure' } | { outcome: 'unavailable', reason }
+
+const checks = await checkEach(decider, {
+  instructions: 'The agent will go on with this conversation.',
+  items: rows.map((r) => ({ id: r.id, question: r.text, yes: 'still needed', no: 'finished business' })),
+  state, minimum: 0.9, concurrency: 6, deadlineMs: 4_000,
+})
+// checks.items[i]: { verdict: 'yes' | 'no', probability, other } | { verdict: 'unsure', … } | { verdict: 'unavailable', reason }
+
+const order = await rank(decider, { query: 'Which app group?', candidates, none: 'None of these', batchSize: 20 })
+// order.ranked: [{ id, score }] best first, empty when nothing beat `none`
+```
+
+The halves (`pickQuestion` / `readPick`, `checkQuestions` / `readChecks`) let a
+caller fold the same questions into a request it already owns. Every
+helper-side failure is an outcome; a `decide` that throws propagates, so a
+transport can make some errors fatal. Thresholds are the caller's.
+
+## Keep the tool set stable
+
+`seedToolSet` fixes a run's tool set before its first call — restores first
+within the full budget, every other request within the seed budget, in
+request order — and `shrinkToolSet` shrinks it at a conversation boundary by
+recency. Both are pure functions over ids and a `sizeOf` the product supplies;
+see [context-caching.md → The tool set](context-caching.md#4-the-tool-set-tool-setts).
+
 ## Bounded learning proposals
 
 `distilLearning` and `verifyLearning` are standalone helpers for a product that

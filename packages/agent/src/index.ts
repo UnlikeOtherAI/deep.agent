@@ -74,10 +74,71 @@ export {
   buildContextPlan,
   contextWindowForModel,
   createCompactionGovernor,
+  defaultOutputReserveTokens,
+  ContextPlanError,
+  CONTEXT_ESTIMATE_SAFETY_FACTOR,
+  CONTEXT_TRIGGER_FRACTION,
+  CONTEXT_TARGET_FRACTION,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
+  MAX_OUTPUT_RESERVE_TOKENS,
+  MAX_SCHEMA_SHARE_OF_INPUT,
+  OUTPUT_RESERVE_FRACTION,
   type ContextPlan,
+  type ContextPlanInput,
+  type ContextThresholds,
   type CompactionGovernor,
 } from './context-window.js'
+
+export {
+  checkEach,
+  checkQuestions,
+  excerpt,
+  pickOne,
+  pickQuestion,
+  readChecks,
+  readPick,
+  DEFAULT_CHECK_CONCURRENCY,
+  EXCERPT_MARKER,
+  PICK_NONE,
+  type ChoiceAnswer,
+  type ChoiceDecider,
+  type ChoiceQuestion,
+  type CheckItem,
+  type CheckSide,
+  type CheckVerdict,
+  type DecisionChoice,
+  type DecisionLimits,
+  type DecisionMeasure,
+  type DecisionOutcome,
+  type DecisionResponse,
+  type DecisionUnavailableReason,
+  type PickOption,
+} from './decisions.js'
+
+export {
+  rank,
+  DEFAULT_RANK_BATCH_SIZE,
+  type RankCandidate,
+  type RankResult,
+} from './decisions-rank.js'
+
+export {
+  packDecisionRequests,
+  runDecisionRequests,
+  type DecisionRequest,
+  type DecisionRun,
+  type PackedDecisions,
+} from './decision-requests.js'
+
+export {
+  seedToolSet,
+  shrinkToolSet,
+  type SeededToolSet,
+  type ToolSetBudget,
+  type ToolSetDrop,
+  type ToolSetRequest,
+  type ToolSetSize,
+} from './tool-set.js'
 
 export {
   runContextCompaction,

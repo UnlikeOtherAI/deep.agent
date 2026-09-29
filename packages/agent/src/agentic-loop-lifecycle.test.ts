@@ -216,13 +216,16 @@ test('overflow retry summarises into a note first (primary), not silent trim', a
   let calls = 0
   const run = await runAgenticLoop({
     ...baseInput(),
-    // The retry target is the full-window compaction target (51k for the
-    // conservative default model), so the transcript must be big enough to
-    // have an elder turn outside that tail budget — otherwise compaction
-    // correctly reports "nothing to fold" and the trim fallback fires.
+    // The retry target is the smaller of the compaction target (38.5k for the
+    // conservative default model) and 60 % of the transcript, so the
+    // transcript must be big enough to have an elder turn outside that tail
+    // budget — otherwise compaction correctly reports "nothing to fold" and
+    // the trim fallback fires — yet under the proactive trigger (57,750), or
+    // the note is written before the first inference and the retry has
+    // nothing left to fold.
     initialMessages: [
       { role: 'system', content: 'system' },
-      { role: 'user', content: `earlier finding: ${'x'.repeat(240_000)}` },
+      { role: 'user', content: `earlier finding: ${'x'.repeat(200_000)}` },
       { role: 'user', content: 'continue the task' },
     ],
     generateNote: (prompt) => {

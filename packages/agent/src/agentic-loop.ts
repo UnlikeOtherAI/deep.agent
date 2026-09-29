@@ -23,6 +23,7 @@ import {
   buildContextPlan,
   createCompactionGovernor,
   type ContextPlan,
+  type ContextThresholds,
 } from './context-window.js'
 import { runContextCompaction } from './context-compaction.js'
 import { ToolCircuitBreaker } from './circuit-breaker.js'
@@ -161,8 +162,10 @@ export const runAgenticLoop = async (input: {
     targetTokens: number
   }) => Promise<ProviderMessage[] | null>
   // Compaction/trim thresholds for this run's model (see context-window.ts).
-  // Absent, a plan is built from `model` (or a conservative default window).
-  contextPlan?: ContextPlan
+  // Absent, a plan is built from `model` (or a conservative default window);
+  // a plan that cannot be built (`ContextPlanError`) surfaces as any setup
+  // error does. A consumer may pass a full plan or just the three thresholds.
+  contextPlan?: ContextPlan | ContextThresholds
   executeTool: ExecuteToolFn
   // Default note-writer for `compactContext`: the host passes this one
   // capability — one model call producing a work-state note — and the core
