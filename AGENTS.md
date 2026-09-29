@@ -16,6 +16,7 @@ not a required dependency for every consumer.
 - Usage: [docs/usage.md](docs/usage.md) — import & integrate. **Actual consumers today:** DeepTest (vendored), DeepSignal (filesystem link), and Nessie's narrow context-compaction seam. Nessie has not adopted the agent runner, remember.ninja memory, or the new learning helpers; see the adoption table in [README.md](README.md).
 - Implementation blueprint: [docs/implementation.md](docs/implementation.md) — what we **port from Nessie** + **patterns from Hermes** (third-party, MIT).
 - Model fusion: [docs/fusion.md](docs/fusion.md) — panel-of-models + judge for high-stakes single-shot quality (the OpenRouter Fusion concept), and when *not* to use it.
+- Context & caching plan: [docs/context-caching.md](docs/context-caching.md) — three-budget window arithmetic, the cache-stable prompt layout and marker placement, the generic decision helper, the sticky tool-set rules and the prune-then-note compaction engine; what changes for existing consumers.
 
 **External services:** SSO — **Unlike Other Authenticator** (`authentication.unlikeotherai.com`). The planned memory backend is the **remember.ninja API** (`UnlikeOtherAI/remember.ninja`, hosted; **not** the CLI); do not introduce it merely to adopt a standalone helper.
 
