@@ -173,7 +173,7 @@ test('decisions: groups never split, markers and the source list past the previe
   assert.deepEqual(applyPruneDecisions(withText, [{ id: '3', keep: 'drop' }]), withText)
 })
 
-test('the ladder: jev at or under target, jev+note above it, note without a decider, failed when the note fails', async () => {
+test('the ladder: pruned at or under target, pruned+note above it, note without a decider, failed when the note fails', async () => {
   const noteText = '## State\n- Q3 revenue checked; it is blue now.\n\n## Sources\n- none'
   const jev = await pruneThenNote({
     decide: (items) => Promise.resolve(scripted(items)),
@@ -185,7 +185,7 @@ test('the ladder: jev at or under target, jev+note above it, note without a deci
     state: {},
     targetTokens: 3_000,
   })
-  assert.equal(jev.method, 'jev')
+  assert.equal(jev.method, 'pruned')
   assert.ok(jev.afterTokens <= 3_000 && jev.afterTokens < jev.beforeTokens)
   assert.equal(jev.verdicts.length, 9)
   assert.ok(jev.messages.some(pin), 'the pinned turn is present after pruning')
@@ -202,7 +202,7 @@ test('the ladder: jev at or under target, jev+note above it, note without a deci
     state: {},
     targetTokens: 700,
   })
-  assert.equal(both.method, 'jev+note')
+  assert.equal(both.method, 'pruned+note')
   assert.ok(both.afterTokens <= 700, `postcondition: ${both.afterTokens} ≤ 700`)
   assert.ok(both.messages.some(pin), 'the pinned turn is present after the note')
   assert.equal(both.messages[0]?.role, 'system')

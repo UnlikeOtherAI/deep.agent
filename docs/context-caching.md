@@ -285,7 +285,7 @@ export const pruneThenNote = async (input: {
   isPerson: (m: ProviderMessage) => boolean
   generateNote: (prompt: string) => Promise<string | null>
   thresholds?: PruneThresholds
-}) => Promise<{ method: 'jev' | 'jev+note' | 'note' | 'failed'; messages: ProviderMessage[];
+}) => Promise<{ method: 'pruned' | 'pruned+note' | 'note' | 'failed'; messages: ProviderMessage[];
   verdicts: PruneVerdict[]; decisions: PruneDecision[]; beforeTokens: number; afterTokens: number }>
 
 export const selectCompactionSlice = (messages, targetTokens, opts?: { pin?: (m) => boolean; keepPersonAsExcerpt?: boolean })
@@ -293,9 +293,9 @@ export const trimConversationToFit = (messages, maxTokens, opts?: { toolSchemaTo
 ```
 
 The ladder in `pruneThenNote`: apply the verdicts; at or under target →
-`jev`; otherwise the note over the pruned elder, person items kept as
+`pruned`; otherwise the note over the pruned elder, person items kept as
 excerpts beside it, the pinned turn in the tail whatever the budget →
-`jev+note`; a failed note → `failed`, and the caller decides (a run trims,
+`pruned+note`; a failed note → `failed`, and the caller decides (a run trims,
 a background job writes nothing). The previous note is folded forward as
 today. `trimConversationToFit` keeps system messages in place instead of
 hoisting them, keeps the pinned turn, and returns `null` when the pinned
@@ -331,7 +331,7 @@ Settled by the build:
   drop a group headed by a person's message is refused at application too.
 - **Methods say what happened.** `note` is the method whenever the prune
   stage changed nothing — no decider, a decider that threw (its verdicts
-  count as none), or every verdict kept verbatim; `jev+note` only when a
+  count as none), or every verdict kept verbatim; `pruned+note` only when a
   prune landed first. `failed` hands back the best list so far, pruned when
   a prune landed. The result's `messages` is always a fresh array.
 - `trimConversationToFit`'s third parameter is the schema tokens (a number,

@@ -240,7 +240,7 @@ export const applyPruneDecisions = (
   return out
 }
 
-export type PruneMethod = 'jev' | 'jev+note' | 'note' | 'failed'
+export type PruneMethod = 'pruned' | 'pruned+note' | 'note' | 'failed'
 
 export type PruneThenNoteResult = {
   method: PruneMethod
@@ -252,9 +252,9 @@ export type PruneThenNoteResult = {
 }
 
 /**
- * The ladder. 1: apply the verdicts; at or under target → `jev`. 2: the note
+ * The ladder. 1: apply the verdicts; at or under target → `pruned`. 2: the note
  * over the pruned elder, a person's items kept as excerpts beside it, the
- * pinned turn kept whatever the budget → `jev+note` (`note` with no decider).
+ * pinned turn kept whatever the budget → `pruned+note` (`note` with no decider).
  * 3: a note that fails or comes back empty → `failed`, with the best list so
  * far, and the caller decides: a run trims, a background job writes nothing.
  * A decider that throws counts as no verdicts, so the ladder starts at the
@@ -300,7 +300,7 @@ export const pruneThenNote = async (input: {
     }
     const afterTokens = estimateMessagesTokens(working)
     if (afterTokens <= input.targetTokens) {
-      return { afterTokens, beforeTokens, decisions, messages: working, method: 'jev', verdicts }
+      return { afterTokens, beforeTokens, decisions, messages: working, method: 'pruned', verdicts }
     }
   }
 
@@ -317,5 +317,5 @@ export const pruneThenNote = async (input: {
   }
   const trimmed = note?.trim()
   if (!trimmed) return result('failed', working)
-  return result(pruned ? 'jev+note' : 'note', finishCompaction(slice, trimmed))
+  return result(pruned ? 'pruned+note' : 'note', finishCompaction(slice, trimmed))
 }

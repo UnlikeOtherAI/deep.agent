@@ -87,7 +87,7 @@ const result = await pruneThenNote({
   isPerson: (m) => m.role === 'user' && !isCompactionNote(m) && !isPruneMarker(m),
   generateNote: (prompt) => utilityModel(prompt),
 })
-// result.method: 'jev' | 'jev+note' | 'note' | 'failed' — with messages, verdicts, decisions, before/afterTokens
+// result.method: 'pruned' | 'pruned+note' | 'note' | 'failed' — with messages, verdicts, decisions, before/afterTokens
 if (result.method === 'failed') {
   const trimmed = trimConversationToFit(messages, plan.targetTokens, { pin })   // null: the pin alone cannot fit
 }
