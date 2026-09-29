@@ -106,6 +106,35 @@ request. `runAgenticLoop` builds this plan when none is given and accepts
 either a full plan or just the three thresholds (`availableTokens`,
 `triggerTokens`, `targetTokens`).
 
+## Lay out the prompt for the cache
+
+`layoutPrompt` takes the product's blocks as segments with a stability class
+— `prefix` (the same across runs), `run` (one run's iterations), `turn` (one
+call) — and returns the messages, where each segment landed, the cache
+breakpoints and the one cache key. `cacheMarkerPlan` renders them for the
+request shape a route speaks; the connector applies them
+([context-caching.md → Prompt layout](context-caching.md#2-prompt-layout-and-cache-markers-prompt-layoutts)):
+
+```ts
+import { layoutPrompt, cacheMarkerPlan, skillInstructionsSection } from '@deep/agent'
+
+const layout = layoutPrompt([
+  { id: 'anchor', stability: 'prefix', messages: [{ role: 'system', content: persona }] },
+  { id: 'skill', stability: 'prefix', messages: skill ? [{ role: 'system', content: skillInstructionsSection(skill) }] : [] },
+  { id: 'conversation', stability: 'prefix', messages: retained },
+  { id: 'run', stability: 'run', messages: [{ role: 'system', content: runBlock }] },
+  { id: 'turn', stability: 'turn', messages: [{ role: 'user', content: question }] },
+])
+cacheMarkerPlan(layout, model, toolNames, 'anthropic-messages')   // { shape, breakpoints: [0, 4, 6] } with three retained messages
+cacheMarkerPlan(layout, model, toolNames, 'openai-chat')          // { shape, promptCacheKey }
+```
+
+A `prefix` segment after a `run` or `turn` one is refused: a stable block
+behind a moving one is never cached. The key hashes the model, the sorted
+tool names and the anchor, so it holds still across runs and moves exactly
+when the prefix does. `assemble` keeps working as it is for a product that
+does not lay out its own prompt.
+
 ## Decide with a classifier
 
 `ChoiceDecider` is the seam for a product's decision model — one request of

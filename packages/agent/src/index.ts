@@ -39,6 +39,20 @@ export {
 } from './prompt-assembly.js'
 
 export {
+  cacheMarkerPlan,
+  layoutPrompt,
+  promptCacheKey,
+  skillInstructionsSection,
+  SKILL_INSTRUCTIONS_TAG,
+  type CacheMarkerPlan,
+  type PlacedSegment,
+  type PromptLayout,
+  type PromptSegment,
+  type RequestShape,
+  type SegmentStability,
+} from './prompt-layout.js'
+
+export {
   ToolRegistry,
   defineTool,
   type ToolDefinition,

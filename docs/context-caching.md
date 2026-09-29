@@ -1,8 +1,8 @@
 # deep.agent — Context and caching
 
 Plan, 2026-09-29, against `origin/main` at `1fd3d43`. D1 (sections 1, 3, 4)
-is built; where the build settled a detail the plan left open, this file says
-so in place.
+and D2 (section 2) are built; where the build settled a detail the plan left
+open, this file says so in place.
 
 Every product that runs an agent needs the same four things the same way: a
 prompt laid out so a provider's cache is hit on nearly every call, one
@@ -116,12 +116,20 @@ export const cacheMarkerPlan = (layout: PromptLayout, model: string, toolNames: 
 export const skillInstructionsSection = (skill: MaterializedSkillInstructions): string
 ```
 
-Rules: `prefix` segments come first and in the order given; a `run` segment
-after a `prefix` one is an error; the breakpoints are the last message of
-the first `prefix` segment, the last message of the last `prefix` segment and
-the last message overall, deduplicated. `promptCacheKey` is the hash Nessie
-computes today (`prompt-cache.ts:11-23` there), moved here so a product has
-one key. The shapes are the industry's request shapes, not a product's:
+Rules: segments are laid out in the order given and stability never goes
+back — every `prefix` segment before every `run` one, every `run` before
+every `turn`; a `prefix` segment after a `run` or `turn` one is an error,
+since a stable segment placed after a moving one can never be cached. The
+breakpoints are the last message of the first `prefix` segment, the last
+message of the last `prefix` segment and the last message overall,
+deduplicated and ascending; a segment with no messages contributes nothing.
+`promptCacheKey` is the hash Nessie computes today (`prompt-cache.ts:11-23`
+there), moved here so a product has one key; it is also exported standalone
+as `promptCacheKey(model, toolNames, anchor)`, and with no prefix message the
+anchor hashes empty, so the key still exists and follows the model and the
+tools. The layout also returns `segments`, each with its `[start, end)`
+message range, so a product can find its own blocks in the laid-out
+messages without counting twice. The shapes are the industry's request shapes, not a product's:
 `anthropic-messages` marks blocks, the two OpenAI shapes carry a key, and
 `blockMarkers` is for a Chat Completions route that honours content-part
 `cache_control` (the product knows its routes; the layout does not).
@@ -129,8 +137,9 @@ one key. The shapes are the industry's request shapes, not a product's:
 `assemble` renders (`prompt-assembly.ts:330-333`) for a product that
 assembles its own prompt, after `verifyMaterializedSkillInstructions`.
 
-`assemble` is unchanged; internally it may build one layout with the system
-message as the single `prefix` segment.
+`assemble` is unchanged; its `<skill_instructions>` block is now rendered by
+`skillInstructionsSection` (the tag is the exported `SKILL_INSTRUCTIONS_TAG`),
+so the two cannot drift.
 
 Tests: breakpoint positions for one, two and three prefix segments; the key
 stable across runs an hour apart with a moving `run` segment; the key

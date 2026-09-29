@@ -55,6 +55,7 @@ deep.agent is the harness, so a **run** is a first-class, durable object — not
 - **The run is the unit of instrumentation.** Each run records intent parsed, tools called, permissions hit, approvals requested, **user corrections** (an interrupt / edit / denial / reopen is a *label*), completion and acceptance — this is what the experience loop ([self-improving.md](self-improving.md)) learns from.
 - **Producer ≠ certifier.** The agent that produces an artifact never signs off its own work: a separate reviewer pass — or `fuse()` ([fusion.md](fusion.md)) — checks it before it leaves, and the orchestrator **verifies against the artifact** rather than trusting a self-reported "done."
 - **Gates are code, not prompts.** A permission boundary the model must not cross is enforced by the runtime ([tools.md](tools.md)), not by an instruction. "Don't do X" is not a control; *not having the capability to do X* is.
+- **The prompt is laid out for the cache and sized once.** A run's messages are segments with a stability class (`prefix` / `run` / `turn`), from which the cache key and the breakpoints follow, and the window is split once into the answer's reserve, the input budget and the transcript's trigger and target ([context-caching.md](context-caching.md)); a product supplies its blocks and its window and computes neither twice.
 
 ## Open decisions
 

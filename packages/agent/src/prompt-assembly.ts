@@ -24,10 +24,8 @@
 import type { MemoryRecord } from '@deep/memory'
 
 import type { ProviderMessage } from './model.js'
-import {
-  verifyMaterializedSkillInstructions,
-  type MaterializedSkillInstructions,
-} from './skill-artifact.js'
+import { skillInstructionsSection } from './prompt-layout.js'
+import type { MaterializedSkillInstructions } from './skill-artifact.js'
 
 /**
  * Hard cap on the number of characters of a single recalled record's content
@@ -328,8 +326,10 @@ const buildSystemBody = (parts: AssembleParts): string => {
     : undefined
   if (objective) sections.push(`<objective>\n${objective}\n</objective>`)
   if (parts.skillInstructions) {
-    const skill = verifyMaterializedSkillInstructions(parts.skillInstructions).text.trim()
-    if (skill) sections.push(`<skill_instructions>\n${skill}\n</skill_instructions>`)
+    // One renderer for the section, shared with a product that lays out its
+    // own prompt (prompt-layout.ts); it re-verifies the sealed value.
+    const skill = skillInstructionsSection(parts.skillInstructions)
+    if (skill) sections.push(skill)
   }
   sections.push(`<tool_guidance>\n${TOOL_GUIDANCE}\n</tool_guidance>`)
   sections.push(`<output_format>\n${OUTPUT_FORMAT}\n</output_format>`)
