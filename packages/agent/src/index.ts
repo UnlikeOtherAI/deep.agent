@@ -39,6 +39,20 @@ export {
 } from './prompt-assembly.js'
 
 export {
+  cacheMarkerPlan,
+  layoutPrompt,
+  promptCacheKey,
+  skillInstructionsSection,
+  SKILL_INSTRUCTIONS_TAG,
+  type CacheMarkerPlan,
+  type PlacedSegment,
+  type PromptLayout,
+  type PromptSegment,
+  type RequestShape,
+  type SegmentStability,
+} from './prompt-layout.js'
+
+export {
   ToolRegistry,
   defineTool,
   type ToolDefinition,
@@ -74,10 +88,71 @@ export {
   buildContextPlan,
   contextWindowForModel,
   createCompactionGovernor,
+  defaultOutputReserveTokens,
+  ContextPlanError,
+  CONTEXT_ESTIMATE_SAFETY_FACTOR,
+  CONTEXT_TRIGGER_FRACTION,
+  CONTEXT_TARGET_FRACTION,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
+  MAX_OUTPUT_RESERVE_TOKENS,
+  MAX_SCHEMA_SHARE_OF_INPUT,
+  OUTPUT_RESERVE_FRACTION,
   type ContextPlan,
+  type ContextPlanInput,
+  type ContextThresholds,
   type CompactionGovernor,
 } from './context-window.js'
+
+export {
+  checkEach,
+  checkQuestions,
+  excerpt,
+  pickOne,
+  pickQuestion,
+  readChecks,
+  readPick,
+  DEFAULT_CHECK_CONCURRENCY,
+  EXCERPT_MARKER,
+  PICK_NONE,
+  type ChoiceAnswer,
+  type ChoiceDecider,
+  type ChoiceQuestion,
+  type CheckItem,
+  type CheckSide,
+  type CheckVerdict,
+  type DecisionChoice,
+  type DecisionLimits,
+  type DecisionMeasure,
+  type DecisionOutcome,
+  type DecisionResponse,
+  type DecisionUnavailableReason,
+  type PickOption,
+} from './decisions.js'
+
+export {
+  rank,
+  DEFAULT_RANK_BATCH_SIZE,
+  type RankCandidate,
+  type RankResult,
+} from './decisions-rank.js'
+
+export {
+  packDecisionRequests,
+  runDecisionRequests,
+  type DecisionRequest,
+  type DecisionRun,
+  type PackedDecisions,
+} from './decision-requests.js'
+
+export {
+  seedToolSet,
+  shrinkToolSet,
+  type SeededToolSet,
+  type ToolSetBudget,
+  type ToolSetDrop,
+  type ToolSetRequest,
+  type ToolSetSize,
+} from './tool-set.js'
 
 export {
   runContextCompaction,
@@ -86,11 +161,41 @@ export {
   buildCompactionPrompt,
   buildCompactedMessages,
   collectSourceUrls,
+  finishCompaction,
+  isCompactionNote,
+  COMPACTION_EXCERPT_CHARS,
   COMPACTION_NOTE_MARKER,
   COMPACTION_NOTE_FENCE_TAG,
   type CompactionSlice,
+  type CompactionSliceOptions,
   type ContextCompactionResult,
 } from './context-compaction.js'
+
+export {
+  applyPruneDecisions,
+  applyPruneVerdicts,
+  isPruneMarker,
+  pruneThenNote,
+  selectPrunableItems,
+  DEFAULT_PRUNE_THRESHOLDS,
+  MAX_PRUNED_SOURCE_URLS,
+  PRUNE_EXCERPT_CHARS,
+  PRUNE_MARKER_PREFIX,
+  PRUNE_PROTECT_NEWEST,
+  PRUNE_TRUNCATE_HEAD_CHARS,
+  PRUNE_WHOLE_ITEM_BYTES,
+  PRUNED_SOURCES_FENCE_TAG,
+  type PruneDecider,
+  type PruneDecision,
+  type PruneItem,
+  type PruneKeep,
+  type PruneKind,
+  type PruneMethod,
+  type PruneState,
+  type PruneThenNoteResult,
+  type PruneThresholds,
+  type PruneVerdict,
+} from './context-pruning.js'
 
 // Deterministic injection-eval harness (no LLM, no network) — fixtures + a
 // stub-driven loop runner that proves the loop's injection resistance. Exported
@@ -137,6 +242,7 @@ export {
   estimateTokens,
   estimateMessagesTokens,
   trimConversationToFit,
+  type TrimOptions,
 } from './context-management.js'
 
 export {

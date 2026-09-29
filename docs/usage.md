@@ -61,25 +61,155 @@ const result = await agent.run({
 // → { finalText, toolCalls, memoryWrites, recalled, iterations, exhaustedBudget, totalTokensUsed }
 ```
 
-## Compact retained context
+## Compact retained context: prune, then note
 
-`compactContext` is a pure transcript-to-transcript library seam for a product's
-durable run executor. It preserves complete assistant/tool-result groups, asks
-the supplied utility-model callback for a dense rolling work-state note, and
-returns either rebuilt messages or an explicit skip reason. Tool-result previews
-are bounded, while every discovered HTTP(S) source URL is retained verbatim in
-encounter order, including URLs beyond the preview limit. The rebuilt note is
-fenced as untrusted data.
+`pruneThenNote` is the transcript-to-transcript compaction engine
+([context-caching.md → Compaction](context-caching.md#5-compaction-prune-then-note-context-pruningts-context-compactionts-context-managementts)).
+A product's classifier judges what stays through a `PruneDecider`; the
+utility model writes a note only when that does not free enough, or is not
+there; the pinned turn survives every path:
 
-The caller owns disclosure lineage, checkpoint persistence, retries and logging:
-the library neither receives nor writes product identity, privacy, or run state.
-`runContextCompaction` remains available for callers that need the original
-`ProviderMessage[] | null` callback shape.
+```ts
+import { pruneThenNote, trimConversationToFit, checkEach } from '@deep/agent'
+
+const result = await pruneThenNote({
+  messages, targetTokens: plan.targetTokens,
+  decide: async (items, state) => {                       // null: start at the note
+    const checks = await checkEach(decider, { instructions, state, minimum: 0.9,
+      items: items.flatMap((i) => [
+        { id: `${i.id}:needed`, question: `${i.text}\nDoes the agent still need to know this happened?`, yes: 'yes', no: 'no' },
+        { id: `${i.id}:verbatim`, question: `${i.text}\nDoes it need the exact wording?`, yes: 'yes', no: 'no' },
+      ]) })
+    return items.map((i) => ({ id: i.id, needed: pNo(checks, `${i.id}:needed`), verbatim: pNo(checks, `${i.id}:verbatim`) }))
+  },
+  state: { goal, agent },
+  pin: (m) => m === newestPersonTurn,
+  isPerson: (m) => m.role === 'user' && !isCompactionNote(m) && !isPruneMarker(m),
+  generateNote: (prompt) => utilityModel(prompt),
+})
+// result.method: 'pruned' | 'pruned+note' | 'note' | 'failed' — with messages, verdicts, decisions, before/afterTokens
+if (result.method === 'failed') {
+  const trimmed = trimConversationToFit(messages, plan.targetTokens, { pin })   // null: the pin alone cannot fit
+}
+```
+
+The rules are structural: a person's turn is never dropped, an item the judge
+did not see whole is excerpted at most, a tool group may be truncated (the
+call kept, the result's head) or dropped (its turn's text kept), and anything
+unsure or unavailable is kept verbatim. Every source URL the pruned or folded
+results held is kept verbatim: on the note, and on the omission marker the
+prune leaves. The rebuilt note is fenced as untrusted data.
+
+`compactContext` is the note stage alone — the same slicing, prompt, fencing
+and `[kept…, note, tail…]` rebuild, with `pin` and `isPerson` as options —
+and returns rebuilt messages or an explicit skip reason;
+`runContextCompaction` keeps the original `ProviderMessage[] | null` shape.
+`runAgenticLoop` uses it through `generateNote`. The caller owns disclosure
+lineage, checkpoint persistence, retries and logging: the library neither
+receives nor writes product identity, privacy, or run state.
 
 Nessie has not adopted `@deep/agent` as its runner. A future Nessie adapter may
 use this standalone compaction helper while retaining Nessie's existing Ledger,
 run lifecycle, disclosure and checkpoint ownership; that narrow reuse is not a
 migration of its worker or memory system.
+
+## Size the window: three budgets
+
+`buildContextPlan` turns one window into the numbers a run needs, once
+([context-caching.md → Window arithmetic](context-caching.md#1-window-arithmetic-three-budgets-context-windowts)):
+
+```ts
+import { buildContextPlan, ContextPlanError } from '@deep/agent'
+
+const plan = buildContextPlan({
+  model: 'claude-sonnet-4',          // or `windowTokens`, a window the product discovered
+  toolSchemaTokens: 10_000,          // S: the schemas this request carries
+  accumulationCapTokens: 200_000,    // optional: the most conversation ever kept across runs
+})
+// plan.totalTokens 170_000 · outputReserveTokens 16_000 · inputTokens 154_000
+// plan.availableTokens 144_000 · triggerTokens 108_000 · targetTokens 72_000
+// plan.conversationTriggerTokens / conversationTargetTokens: the same pair under the cap
+```
+
+The output reserve defaults to `min(16_384, floor(window × 0.08))`; pass
+`outputReserveTokens` to set it. Schemas past three quarters of the input
+budget throw `ContextPlanError` — the plan never floors over an impossible
+request. `runAgenticLoop` builds this plan when none is given and accepts
+either a full plan or just the three thresholds (`availableTokens`,
+`triggerTokens`, `targetTokens`).
+
+## Lay out the prompt for the cache
+
+`layoutPrompt` takes the product's blocks as segments with a stability class
+— `prefix` (the same across runs), `run` (one run's iterations), `turn` (one
+call) — and returns the messages, where each segment landed, the cache
+breakpoints and the one cache key. `cacheMarkerPlan` renders them for the
+request shape a route speaks; the connector applies them
+([context-caching.md → Prompt layout](context-caching.md#2-prompt-layout-and-cache-markers-prompt-layoutts)):
+
+```ts
+import { layoutPrompt, cacheMarkerPlan, skillInstructionsSection } from '@deep/agent'
+
+const layout = layoutPrompt([
+  { id: 'anchor', stability: 'prefix', messages: [{ role: 'system', content: persona }] },
+  { id: 'skill', stability: 'prefix', messages: skill ? [{ role: 'system', content: skillInstructionsSection(skill) }] : [] },
+  { id: 'conversation', stability: 'prefix', messages: retained },
+  { id: 'run', stability: 'run', messages: [{ role: 'system', content: runBlock }] },
+  { id: 'turn', stability: 'turn', messages: [{ role: 'user', content: question }] },
+])
+cacheMarkerPlan(layout, model, toolNames, 'anthropic-messages')   // { shape, breakpoints: [0, 4, 6] } with three retained messages
+cacheMarkerPlan(layout, model, toolNames, 'openai-chat')          // { shape, promptCacheKey }
+```
+
+A `prefix` segment after a `run` or `turn` one is refused: a stable block
+behind a moving one is never cached. The key hashes the model, the sorted
+tool names and the anchor, so it holds still across runs and moves exactly
+when the prefix does. `assemble` keeps working as it is for a product that
+does not lay out its own prompt.
+
+## Decide with a classifier
+
+`ChoiceDecider` is the seam for a product's decision model — one request of
+choice questions over a shared state, answered with a probability per option.
+The product implements `limits`, `measure` (its exact serializer) and
+`decide`; the helper owns the framing, the thresholds' reading, the packing
+and one concurrency limit with one deadline:
+
+```ts
+import { checkEach, pickOne, rank, excerpt } from '@deep/agent'
+
+const picked = await pickOne(decider, {
+  instructions: 'Which skill fits this request?',
+  options: skills.map((s) => ({ id: s.id, text: s.summary })),
+  none: 'No skill fits',
+  state: { request: excerpt(text, 600) },
+  minimum: 0.7,
+})
+// { outcome: 'sure', value: 'skill-id' | null } | { outcome: 'unsure' } | { outcome: 'unavailable', reason }
+
+const checks = await checkEach(decider, {
+  instructions: 'The agent will go on with this conversation.',
+  items: rows.map((r) => ({ id: r.id, question: r.text, yes: 'still needed', no: 'finished business' })),
+  state, minimum: 0.9, concurrency: 6, deadlineMs: 4_000,
+})
+// checks.items[i]: { verdict: 'yes' | 'no', probability, other } | { verdict: 'unsure', … } | { verdict: 'unavailable', reason }
+
+const order = await rank(decider, { query: 'Which app group?', candidates, none: 'None of these', batchSize: 20 })
+// order.ranked: [{ id, score }] best first, empty when nothing beat `none`
+```
+
+The halves (`pickQuestion` / `readPick`, `checkQuestions` / `readChecks`) let a
+caller fold the same questions into a request it already owns. Every
+helper-side failure is an outcome; a `decide` that throws propagates, so a
+transport can make some errors fatal. Thresholds are the caller's.
+
+## Keep the tool set stable
+
+`seedToolSet` fixes a run's tool set before its first call — restores first
+within the full budget, every other request within the seed budget, in
+request order — and `shrinkToolSet` shrinks it at a conversation boundary by
+recency. Both are pure functions over ids and a `sizeOf` the product supplies;
+see [context-caching.md → The tool set](context-caching.md#4-the-tool-set-tool-setts).
 
 ## Bounded learning proposals
 

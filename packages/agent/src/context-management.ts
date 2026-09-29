@@ -60,35 +60,59 @@ export const groupMessages = (messages: ProviderMessage[]): ProviderMessage[][] 
   return groups
 }
 
-export const trimConversationToFit = (
+export type TrimOptions = {
+  toolSchemaTokens?: number
+  /** Messages kept whatever the budget (the newest person turn, say); their group is kept whole. */
+  pin?: (message: ProviderMessage) => boolean
+}
+
+/**
+ * Emergency trim: keep every system message and every pinned group in place,
+ * then the newest groups that still fit, oldest dropped first. The result is
+ * always a fresh array. With a `pin`, the trim returns `null` when the pinned
+ * groups and the system messages alone exceed the budget, so the caller can
+ * stop safely rather than drop the request.
+ */
+export function trimConversationToFit(
   messages: ProviderMessage[],
   maxTokens: number,
-  toolSchemaTokens = 0,
-): ProviderMessage[] => {
-  const effectiveBudget = maxTokens - toolSchemaTokens
+  toolSchemaTokens?: number,
+): ProviderMessage[]
+export function trimConversationToFit(
+  messages: ProviderMessage[],
+  maxTokens: number,
+  opts: TrimOptions & { pin: (message: ProviderMessage) => boolean },
+): ProviderMessage[] | null
+export function trimConversationToFit(
+  messages: ProviderMessage[],
+  maxTokens: number,
+  opts?: number | TrimOptions,
+): ProviderMessage[] | null {
+  const options: TrimOptions = typeof opts === 'number' ? { toolSchemaTokens: opts } : (opts ?? {})
+  const effectiveBudget = maxTokens - (options.toolSchemaTokens ?? 0)
   if (estimateMessagesTokens(messages) <= effectiveBudget) {
     return [...messages]
   }
 
   const groups = groupMessages(messages)
-  const systemGroups = groups.filter((g) => g[0]!.role === 'system')
-  const nonSystemGroups = groups.filter((g) => g[0]!.role !== 'system')
+  const pin = options.pin
+  const mandatory = groups.map((group) => group[0]!.role === 'system' || (pin !== undefined && group.some(pin)))
+  const mandatoryTokens = groups.reduce(
+    (sum, group, index) => (mandatory[index] ? sum + estimateMessagesTokens(group) : sum),
+    0,
+  )
+  const budget = effectiveBudget - mandatoryTokens
+  if (pin !== undefined && budget < 0) return null
 
-  const systemTokens = systemGroups
-    .flat()
-    .reduce((sum, msg) => sum + estimateMessageTokens(msg), 0)
-  const budget = effectiveBudget - systemTokens
-
+  const kept = [...mandatory]
   let usedTokens = 0
-  const fromRecent = [...nonSystemGroups].reverse()
-  const reversedKept: ProviderMessage[][] = []
-
-  for (const group of fromRecent) {
-    const groupTokens = group.reduce((sum, msg) => sum + estimateMessageTokens(msg), 0)
+  for (let index = groups.length - 1; index >= 0; index -= 1) {
+    if (mandatory[index]) continue
+    const groupTokens = estimateMessagesTokens(groups[index]!)
     if (usedTokens + groupTokens > budget) break
-    reversedKept.push(group)
+    kept[index] = true
     usedTokens += groupTokens
   }
 
-  return [...systemGroups.flat(), ...reversedKept.reverse().flat()]
+  return groups.filter((_, index) => kept[index]).flat()
 }
