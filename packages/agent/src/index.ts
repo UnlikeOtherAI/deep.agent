@@ -161,11 +161,41 @@ export {
   buildCompactionPrompt,
   buildCompactedMessages,
   collectSourceUrls,
+  finishCompaction,
+  isCompactionNote,
+  COMPACTION_EXCERPT_CHARS,
   COMPACTION_NOTE_MARKER,
   COMPACTION_NOTE_FENCE_TAG,
   type CompactionSlice,
+  type CompactionSliceOptions,
   type ContextCompactionResult,
 } from './context-compaction.js'
+
+export {
+  applyPruneDecisions,
+  applyPruneVerdicts,
+  isPruneMarker,
+  pruneThenNote,
+  selectPrunableItems,
+  DEFAULT_PRUNE_THRESHOLDS,
+  MAX_PRUNED_SOURCE_URLS,
+  PRUNE_EXCERPT_CHARS,
+  PRUNE_MARKER_PREFIX,
+  PRUNE_PROTECT_NEWEST,
+  PRUNE_TRUNCATE_HEAD_CHARS,
+  PRUNE_WHOLE_ITEM_BYTES,
+  PRUNED_SOURCES_FENCE_TAG,
+  type PruneDecider,
+  type PruneDecision,
+  type PruneItem,
+  type PruneKeep,
+  type PruneKind,
+  type PruneMethod,
+  type PruneState,
+  type PruneThenNoteResult,
+  type PruneThresholds,
+  type PruneVerdict,
+} from './context-pruning.js'
 
 // Deterministic injection-eval harness (no LLM, no network) — fixtures + a
 // stub-driven loop runner that proves the loop's injection resistance. Exported
@@ -212,6 +242,7 @@ export {
   estimateTokens,
   estimateMessagesTokens,
   trimConversationToFit,
+  type TrimOptions,
 } from './context-management.js'
 
 export {

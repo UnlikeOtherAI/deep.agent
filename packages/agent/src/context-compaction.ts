@@ -17,6 +17,7 @@
 // closing sentinel is neutralised, so the note cannot break out of its fence.
 
 import { estimateMessagesTokens, groupMessages } from './context-management.js'
+import { excerpt } from './decisions.js'
 import { fenceUntrusted } from './prompt-assembly.js'
 import type { ProviderMessage } from './model.js'
 
@@ -40,21 +41,44 @@ const NOTE_RESERVE_TOKENS = 1_200
 
 const TRANSCRIPT_TOOL_OUTPUT_CHARS = 2_000
 
+// A person's elder turn stays in the prefix as an excerpt of this many code
+// points beside the note, never folded away.
+export const COMPACTION_EXCERPT_CHARS = 300
+
 export type ContextCompactionResult =
   | { kind: 'compacted'; messages: ProviderMessage[] }
   | { kind: 'skipped'; reason: 'no_elder_messages' | 'empty_summary' | 'summary_failed' }
 
 export type CompactionSlice = {
+  /** System messages before the tail; a subset of `kept`, in the same order. */
   system: ProviderMessage[]
+  /**
+   * Everything kept in place before the note, in order: system messages,
+   * pinned groups verbatim, and a person's turns as excerpts when asked.
+   */
+  kept: ProviderMessage[]
   previousNote: string | null
+  /** What the note folds: the groups before the tail that are neither system nor pinned. */
   elder: ProviderMessage[]
   tail: ProviderMessage[]
 }
 
-const isNoteMessage = (message: ProviderMessage): boolean =>
+export type CompactionSliceOptions = {
+  /** Messages kept verbatim, in place, whatever the budget; their group is kept whole. */
+  pin?: (message: ProviderMessage) => boolean
+  /** A person's turns: kept in the prefix as excerpts beside the note instead of being folded away. */
+  isPerson?: (message: ProviderMessage) => boolean
+  excerptChars?: number
+}
+
+/** True for the fenced note a previous compaction left, so it is folded forward, never judged. */
+export const isCompactionNote = (message: ProviderMessage): boolean =>
   message.role === 'user' && message.content.startsWith(NOTE_INTRO)
 
 const groupTokens = (group: ProviderMessage[]): number => estimateMessagesTokens(group)
+
+const excerptMessage = (message: ProviderMessage, chars: number): ProviderMessage =>
+  message.content === null ? message : { ...message, content: excerpt(message.content, chars) }
 
 // Recover the raw note body from a fenced note message so the next compaction
 // can fold it forward. If the body cannot be located, keep the whole content —
@@ -66,59 +90,78 @@ const extractNote = (content: string): string => {
   return content.slice(openEnd + 2, closeStart).trim()
 }
 
+type PlacedGroup = { group: ProviderMessage[]; kind: 'system' | 'pinned' | 'person' | 'foldable' }
+
 /**
  * Split the conversation into the parts a compaction pass needs. Groups are
  * never split, so an assistant tool-call turn always keeps its tool results.
- * Returns null when there is nothing worth folding (no elder groups).
+ * System messages and pinned groups stay where they are, whatever the budget;
+ * a person's elder turns stay as excerpts when `isPerson` is given. Returns
+ * null when there is nothing worth folding (no foldable elder group).
  */
 export const selectCompactionSlice = (
   messages: ProviderMessage[],
   targetTokens: number,
+  opts: CompactionSliceOptions = {},
 ): CompactionSlice | null => {
-  const groups = groupMessages(messages)
-  const system: ProviderMessage[] = []
+  const excerptChars = opts.excerptChars ?? COMPACTION_EXCERPT_CHARS
   let previousNote: string | null = null
-  const rest: ProviderMessage[][] = []
-
-  for (const group of groups) {
+  const placed: PlacedGroup[] = []
+  for (const group of groupMessages(messages)) {
     const head = group[0]!
-    if (head.role === 'system') {
-      system.push(...group)
-      continue
-    }
-    if (head.role === 'user' && isNoteMessage(head)) {
+    if (head.role === 'user' && isCompactionNote(head)) {
       previousNote = extractNote(head.content)
       continue
     }
-    rest.push(group)
+    const kind = head.role === 'system' ? 'system'
+      : opts.pin && group.some(opts.pin) ? 'pinned'
+        : opts.isPerson?.(head) ? 'person'
+          : 'foldable'
+    placed.push({ group, kind })
   }
 
-  const tailBudget = Math.max(
+  // Kept-in-place groups cost their full size wherever they land and a
+  // person's turn outside the tail costs its excerpt; the tail is the newest
+  // run of groups that fits what is left after those and the note's reserve.
+  const fixed = placed.reduce(
+    (sum, { group, kind }) => (kind === 'system' || kind === 'pinned' ? sum + groupTokens(group) : sum),
     0,
-    targetTokens - estimateMessagesTokens(system) - NOTE_RESERVE_TOKENS,
   )
+  const excerptsBefore: number[] = []
+  let excerptTokens = 0
+  for (const { group, kind } of placed) {
+    excerptsBefore.push(excerptTokens)
+    if (kind === 'person') excerptTokens += estimateMessagesTokens(group.map((m) => excerptMessage(m, excerptChars)))
+  }
 
-  const tailGroups: ProviderMessage[][] = []
+  let cut = placed.length
   let used = 0
-  for (let i = rest.length - 1; i >= 0; i -= 1) {
-    const group = rest[i]!
-    const tokens = groupTokens(group)
+  for (let i = placed.length - 1; i >= 0; i -= 1) {
+    const { group, kind } = placed[i]!
+    const cost = kind === 'system' || kind === 'pinned' ? 0 : groupTokens(group)
     // Always keep the most recent group even if it alone exceeds the budget:
     // dropping the live turn would leave the model with no question to answer.
-    if (used + tokens > tailBudget && tailGroups.length > 0) break
-    tailGroups.unshift(group)
-    used += tokens
+    if (i < placed.length - 1 && fixed + excerptsBefore[i]! + used + cost + NOTE_RESERVE_TOKENS > targetTokens) break
+    used += cost
+    cut = i
   }
 
-  const elderGroups = rest.slice(0, rest.length - tailGroups.length)
-  if (elderGroups.length === 0) return null
+  const before = placed.slice(0, cut)
+  if (!before.some(({ kind }) => kind === 'foldable')) return null
 
-  return {
-    elder: elderGroups.flat(),
-    previousNote,
-    system,
-    tail: tailGroups.flat(),
+  const system: ProviderMessage[] = []
+  const kept: ProviderMessage[] = []
+  const elder: ProviderMessage[] = []
+  for (const { group, kind } of before) {
+    if (kind === 'system') system.push(...group)
+    if (kind === 'system' || kind === 'pinned') {
+      kept.push(...group)
+      continue
+    }
+    if (kind === 'person') kept.push(...group.map((m) => excerptMessage(m, excerptChars)))
+    elder.push(...group)
   }
+  return { elder, kept, previousNote, system, tail: placed.slice(cut).flatMap(({ group }) => group) }
 }
 
 type LocatedUrl = { end: number; start: number; value: string }
@@ -267,22 +310,36 @@ const withSourceUrls = (note: string, sourceUrls: readonly string[]): string => 
   return `${note.trim()}\n\n## Source URLs (verbatim)\n${sourceUrls.map((url) => `- ${url}`).join('\n')}`
 }
 
-// The rebuilt conversation: [system…, fenced note (user tier), recent tail].
-// The note is fenced through the core's single fencing home so embedded
-// sentinels are neutralised, and it sits in the `user` tier — NOT system — so
-// a hostile passage the summariser copied through never gains instruction
-// authority.
+// The rebuilt conversation: [kept…, fenced note (user tier), recent tail],
+// where `kept` is the system messages, the pinned groups and a person's
+// excerpts in their original order. The note is fenced through the core's
+// single fencing home so embedded sentinels are neutralised, and it sits in
+// the `user` tier — NOT system — so a hostile passage the summariser copied
+// through never gains instruction authority.
 export const buildCompactedMessages = (
   slice: CompactionSlice,
   note: string,
 ): ProviderMessage[] => [
-  ...slice.system,
+  ...slice.kept,
   {
     content: `${NOTE_INTRO}\n${fenceUntrusted(COMPACTION_NOTE_FENCE_TAG, note)}`,
     role: 'user',
   },
   ...slice.tail,
 ]
+
+/**
+ * Finish a compaction from a slice and the model's note: the note keeps every
+ * source URL the elder and the previous note held, verbatim, then the
+ * conversation is rebuilt around it.
+ */
+export const finishCompaction = (slice: CompactionSlice, note: string): ProviderMessage[] => {
+  const sourceUrls = [...new Set([
+    ...collectSourceUrls(slice.elder),
+    ...urlsIn(slice.previousNote ?? ''),
+  ])]
+  return buildCompactedMessages(slice, withSourceUrls(note.trim(), sourceUrls))
+}
 
 /**
  * Fold the elder transcript into a rolling work-state note. Returns null when
@@ -293,8 +350,8 @@ export const compactContext = async (input: {
   generateNote: (prompt: string) => Promise<string | null>
   messages: ProviderMessage[]
   targetTokens: number
-}): Promise<ContextCompactionResult> => {
-  const slice = selectCompactionSlice(input.messages, input.targetTokens)
+} & CompactionSliceOptions): Promise<ContextCompactionResult> => {
+  const slice = selectCompactionSlice(input.messages, input.targetTokens, input)
   if (!slice) return { kind: 'skipped', reason: 'no_elder_messages' }
   let note: string | null
   try {
@@ -306,14 +363,7 @@ export const compactContext = async (input: {
   }
   const trimmed = note?.trim()
   if (!trimmed) return { kind: 'skipped', reason: 'empty_summary' }
-  const sourceUrls = [...new Set([
-    ...collectSourceUrls(slice.elder),
-    ...urlsIn(slice.previousNote ?? ''),
-  ])]
-  return {
-    kind: 'compacted',
-    messages: buildCompactedMessages(slice, withSourceUrls(trimmed, sourceUrls)),
-  }
+  return { kind: 'compacted', messages: finishCompaction(slice, trimmed) }
 }
 
 /**
@@ -325,7 +375,7 @@ export const runContextCompaction = async (input: {
   generateNote: (prompt: string) => Promise<string | null>
   messages: ProviderMessage[]
   targetTokens: number
-}): Promise<ProviderMessage[] | null> => {
+} & CompactionSliceOptions): Promise<ProviderMessage[] | null> => {
   const result = await compactContext(input)
   return result.kind === 'compacted' ? result.messages : null
 }

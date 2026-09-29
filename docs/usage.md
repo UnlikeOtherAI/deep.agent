@@ -61,20 +61,52 @@ const result = await agent.run({
 // → { finalText, toolCalls, memoryWrites, recalled, iterations, exhaustedBudget, totalTokensUsed }
 ```
 
-## Compact retained context
+## Compact retained context: prune, then note
 
-`compactContext` is a pure transcript-to-transcript library seam for a product's
-durable run executor. It preserves complete assistant/tool-result groups, asks
-the supplied utility-model callback for a dense rolling work-state note, and
-returns either rebuilt messages or an explicit skip reason. Tool-result previews
-are bounded, while every discovered HTTP(S) source URL is retained verbatim in
-encounter order, including URLs beyond the preview limit. The rebuilt note is
-fenced as untrusted data.
+`pruneThenNote` is the transcript-to-transcript compaction engine
+([context-caching.md → Compaction](context-caching.md#5-compaction-prune-then-note-context-pruningts-context-compactionts-context-managementts)).
+A product's classifier judges what stays through a `PruneDecider`; the
+utility model writes a note only when that does not free enough, or is not
+there; the pinned turn survives every path:
 
-The caller owns disclosure lineage, checkpoint persistence, retries and logging:
-the library neither receives nor writes product identity, privacy, or run state.
-`runContextCompaction` remains available for callers that need the original
-`ProviderMessage[] | null` callback shape.
+```ts
+import { pruneThenNote, trimConversationToFit, checkEach } from '@deep/agent'
+
+const result = await pruneThenNote({
+  messages, targetTokens: plan.targetTokens,
+  decide: async (items, state) => {                       // null: start at the note
+    const checks = await checkEach(decider, { instructions, state, minimum: 0.9,
+      items: items.flatMap((i) => [
+        { id: `${i.id}:needed`, question: `${i.text}\nDoes the agent still need to know this happened?`, yes: 'yes', no: 'no' },
+        { id: `${i.id}:verbatim`, question: `${i.text}\nDoes it need the exact wording?`, yes: 'yes', no: 'no' },
+      ]) })
+    return items.map((i) => ({ id: i.id, needed: pNo(checks, `${i.id}:needed`), verbatim: pNo(checks, `${i.id}:verbatim`) }))
+  },
+  state: { goal, agent },
+  pin: (m) => m === newestPersonTurn,
+  isPerson: (m) => m.role === 'user' && !isCompactionNote(m) && !isPruneMarker(m),
+  generateNote: (prompt) => utilityModel(prompt),
+})
+// result.method: 'jev' | 'jev+note' | 'note' | 'failed' — with messages, verdicts, decisions, before/afterTokens
+if (result.method === 'failed') {
+  const trimmed = trimConversationToFit(messages, plan.targetTokens, { pin })   // null: the pin alone cannot fit
+}
+```
+
+The rules are structural: a person's turn is never dropped, an item the judge
+did not see whole is excerpted at most, a tool group may be truncated (the
+call kept, the result's head) or dropped (its turn's text kept), and anything
+unsure or unavailable is kept verbatim. Every source URL the pruned or folded
+results held is kept verbatim: on the note, and on the omission marker the
+prune leaves. The rebuilt note is fenced as untrusted data.
+
+`compactContext` is the note stage alone — the same slicing, prompt, fencing
+and `[kept…, note, tail…]` rebuild, with `pin` and `isPerson` as options —
+and returns rebuilt messages or an explicit skip reason;
+`runContextCompaction` keeps the original `ProviderMessage[] | null` shape.
+`runAgenticLoop` uses it through `generateNote`. The caller owns disclosure
+lineage, checkpoint persistence, retries and logging: the library neither
+receives nor writes product identity, privacy, or run state.
 
 Nessie has not adopted `@deep/agent` as its runner. A future Nessie adapter may
 use this standalone compaction helper while retaining Nessie's existing Ledger,

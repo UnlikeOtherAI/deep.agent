@@ -1,8 +1,8 @@
 # deep.agent — Context and caching
 
-Plan, 2026-09-29, against `origin/main` at `1fd3d43`. D1 (sections 1, 3, 4)
-and D2 (section 2) are built; where the build settled a detail the plan left
-open, this file says so in place.
+Plan, 2026-09-29, against `origin/main` at `1fd3d43`. D1 (sections 1, 3, 4),
+D2 (section 2) and D3 (section 5) are built; where the build settled a detail
+the plan left open, this file says so in place.
 
 Every product that runs an agent needs the same four things the same way: a
 prompt laid out so a provider's cache is hit on nearly every call, one
@@ -301,6 +301,42 @@ today. `trimConversationToFit` keeps system messages in place instead of
 hoisting them, keeps the pinned turn, and returns `null` when the pinned
 turn and the system messages alone exceed the budget so the caller can
 stop safely rather than drop the request.
+
+Settled by the build:
+
+- **Items are positional.** A `PruneItem.id` is the index of the item's
+  first message in the list it was selected from, and `applyPruneDecisions`
+  reads the same list; a product that needs its row ids maps them from the
+  item's `messages`. `selectPrunableItems` takes `wholeItemBytes` as an
+  option (default `PRUNE_WHOLE_ITEM_BYTES`, 1,500); `pruneThenNote` takes
+  `protectNewest` (default `PRUNE_PROTECT_NEWEST`, 3) and `wholeItemBytes`.
+- **The slice takes `isPerson`, not a boolean.** `selectCompactionSlice`'s
+  options are `{ pin?, isPerson?, excerptChars? }`: with `isPerson` a
+  person's elder turns stay in place as excerpts; without it they fold as
+  before. Every kept-in-place message — system, pinned, a person's excerpt —
+  is on the slice as `kept`, in order, and `buildCompactedMessages` rebuilds
+  `[kept…, note, tail…]`; `system` stays for readers. A pin older than the
+  cut is kept in place before the note; one inside the tail stays there.
+  A person's elder turn is also in `elder`, so the note is written with the
+  asks it answers. `finishCompaction(slice, note)` appends the sources and
+  rebuilds; `compactContext` and `runContextCompaction` accept the same
+  options.
+- **What the prune leaves.** A dropped tool group keeps its turn's text as a
+  plain assistant turn; a dropped text turn goes whole; a truncated result
+  ends with `[truncated: N characters omitted]`; an excerpt ends with the
+  `[excerpt]` marker. One user-tier omission marker
+  (`PRUNE_MARKER_PREFIX`, recognised by `isPruneMarker`, which a product's
+  `isPerson` excludes) stands where the first drop or truncation was and
+  carries the pruned results' source URLs, at most 40, fenced. A decision to
+  drop a group headed by a person's message is refused at application too.
+- **Methods say what happened.** `note` is the method whenever the prune
+  stage changed nothing — no decider, a decider that threw (its verdicts
+  count as none), or every verdict kept verbatim; `jev+note` only when a
+  prune landed first. `failed` hands back the best list so far, pruned when
+  a prune landed. The result's `messages` is always a fresh array.
+- `trimConversationToFit`'s third parameter is the schema tokens (a number,
+  as today) or `{ toolSchemaTokens?, pin? }`; only the form with a `pin`
+  can return `null`, so today's callers keep their array.
 
 Tests: groups never split; a person item never dropped whatever the verdict;
 an item not seen whole excerpted at most; the pinned turn present after
