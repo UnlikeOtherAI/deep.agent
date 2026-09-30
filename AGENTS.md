@@ -26,7 +26,7 @@ not a required dependency for every consumer.
 - **Code ≤ 500 lines/file, docs ≤ 1000.** Split along cohesive seams.
 - **Reusable-first.** Nothing product-specific belongs here. The product's **domain** (its tools, data, objectives, surfaces) lives in the consuming product, supplied through the integration contract.
 - No premature abstraction, minimum complexity, no fallbacks unless required by functionality; diagnose root causes.
-- **Packaging.** Consumers install these packages as pinned git dependencies (`…#<sha>&path:packages/<name>`), so every shipping package keeps two hooks: `prepare` builds it (`dist/` is not committed) and `prepack` runs [scripts/pin-workspace-deps.mjs](scripts/pin-workspace-deps.mjs), which pins internal `workspace:*` deps to the commit being packed — they resolve to nothing outside this workspace. Manifests keep `workspace:*`; only the packed artifact differs. → [docs/usage.md](docs/usage.md#install)
+- **Packaging.** Git consumers resolve manifests before pack hooks. Shipping manifests must pin internal dependencies to immutable, already pushed Git package revisions; never `workspace:*` or a dynamically discovered current SHA. Root-only local overrides link workspace packages for development. `prepare` builds dist. Verify a clean external consumer install against the pushed exact revision; see [docs/usage.md](docs/usage.md#install).
 
 ## Verification
 

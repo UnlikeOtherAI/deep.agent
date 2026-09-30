@@ -37,9 +37,12 @@ export {
 
 export { InMemoryStore } from './in-memory-store.js'
 
+// Canonical service contract; request-bound authority is supplied by the product.
+// This is deliberately not an adapter to the local MemoryStore interface.
 export {
-  RememberNinjaStore,
-  RememberNinjaNotWiredError,
-  RememberNinjaHttpError,
-  type RememberNinjaConfig,
-} from './remember-ninja-store.js'
+  RememberLearningClient,
+  RememberLearningError,
+  type LearningEndpoint,
+  type LearningInput,
+  type LearningOutput,
+} from '@remember-ninja/learning'
