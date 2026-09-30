@@ -4,6 +4,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@deep/identity': workspace:*
+  '@deep/memory': workspace:*
+
 importers:
 
   .:
@@ -47,6 +51,9 @@ importers:
 
   packages/memory:
     dependencies:
+      '@remember-ninja/learning':
+        specifier: git+ssh://git@github.com/UnlikeOtherAI/remember.ninja.git#a5ea304d0f2627000e18975717e743983f6b0fcd&path:packages/learning
+        version: git+https://git@github.com:UnlikeOtherAI/remember.ninja.git#a5ea304d0f2627000e18975717e743983f6b0fcd&path:packages/learning
       zod:
         specifier: 3.25.76
         version: 3.25.76
@@ -266,6 +273,10 @@ packages:
   '@humanwhocodes/retry@0.4.3':
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
+
+  '@remember-ninja/learning@git+https://git@github.com:UnlikeOtherAI/remember.ninja.git#a5ea304d0f2627000e18975717e743983f6b0fcd&path:packages/learning':
+    resolution: {commit: a5ea304d0f2627000e18975717e743983f6b0fcd, path: packages/learning, repo: git@github.com:UnlikeOtherAI/remember.ninja.git, type: git}
+    version: 0.1.0
 
   '@types/estree@1.0.9':
     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
@@ -689,6 +700,9 @@ packages:
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
+  zod@4.6.5:
+    resolution: {integrity: sha512-v5l/aFXZQeai4awLbOpSoHecE9UiMrnfx75tEXLjNonXVARxQ5mOeipTjROUchszUNCqnE+hqAMujRsRHsut2Q==}
+
 snapshots:
 
   '@esbuild/aix-ppc64@0.28.1':
@@ -830,6 +844,10 @@ snapshots:
   '@humanwhocodes/module-importer@1.0.1': {}
 
   '@humanwhocodes/retry@0.4.3': {}
+
+  '@remember-ninja/learning@git+https://git@github.com:UnlikeOtherAI/remember.ninja.git#a5ea304d0f2627000e18975717e743983f6b0fcd&path:packages/learning':
+    dependencies:
+      zod: 4.6.5
 
   '@types/estree@1.0.9': {}
 
@@ -1275,3 +1293,5 @@ snapshots:
   yocto-queue@0.1.0: {}
 
   zod@3.25.76: {}
+
+  zod@4.6.5: {}

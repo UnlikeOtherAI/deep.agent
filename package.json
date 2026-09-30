@@ -5,10 +5,12 @@
   "type": "module",
   "description": "Reusable self-improving agent with server-side memory (remember.ninja) and shared-SSO data separation. Imported by DeepSignal, DeepFinance, Doggen and Nessie.",
   "license": "UNLICENSED",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "packageManager": "pnpm@9.12.0",
   "scripts": {
-    "build": "pnpm -r build",
+    "build": "pnpm --filter @deep/identity build && pnpm --filter @deep/memory build && pnpm --filter @deep/agent build",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint . --max-warnings=0",
     "pretest": "pnpm run typecheck",
@@ -21,5 +23,11 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.19.1"
+  },
+  "pnpm": {
+    "overrides": {
+      "@deep/identity": "workspace:*",
+      "@deep/memory": "workspace:*"
+    }
   }
 }

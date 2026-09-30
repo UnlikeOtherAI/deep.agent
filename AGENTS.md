@@ -2,7 +2,7 @@
 
 The reusable agentic core for UnlikeOtherAI products: bounded agent helpers,
 shared-SSO **data separation**, and **tool** orchestration. Products adopt only
-the seams they need; remember.ninja remains a planned server-side memory backend,
+the seams they need; remember.ninja provides the canonical optional learning client,
 not a required dependency for every consumer.
 
 ## Source of Truth
@@ -13,7 +13,7 @@ not a required dependency for every consumer.
 - Memory: [docs/memory.md](docs/memory.md) — remember.ninja, per-principal namespacing.
 - Identity & data separation: [docs/identity-and-data-separation.md](docs/identity-and-data-separation.md) — SSO principals + the gate + the classification wall.
 - Tools & orchestration: [docs/tools.md](docs/tools.md) — sub-agents as tools + governance (propose → approve → act).
-- Usage: [docs/usage.md](docs/usage.md) — import & integrate. **Actual consumers today:** DeepTest (vendored), DeepSignal (filesystem link), and Nessie's narrow context-compaction seam. Nessie has not adopted the agent runner, remember.ninja memory, or the new learning helpers; see the adoption table in [README.md](README.md).
+- Usage: [docs/usage.md](docs/usage.md) — import & integrate. **Actual consumers today:** DeepTest (vendored), DeepSignal (filesystem link), and Nessie's standalone context and learning seams. Nessie retains its own agent runner and product authority; see the adoption table in [README.md](README.md).
 - Implementation blueprint: [docs/implementation.md](docs/implementation.md) — what we **port from Nessie** + **patterns from Hermes** (third-party, MIT).
 - Model fusion: [docs/fusion.md](docs/fusion.md) — panel-of-models + judge for high-stakes single-shot quality (the OpenRouter Fusion concept), and when *not* to use it.
 - Context & caching plan: [docs/context-caching.md](docs/context-caching.md) — three-budget window arithmetic, the cache-stable prompt layout and marker placement, the generic decision helper, the sticky tool-set rules and the prune-then-note compaction engine; what changes for existing consumers.
@@ -26,7 +26,7 @@ not a required dependency for every consumer.
 - **Code ≤ 500 lines/file, docs ≤ 1000.** Split along cohesive seams.
 - **Reusable-first.** Nothing product-specific belongs here. The product's **domain** (its tools, data, objectives, surfaces) lives in the consuming product, supplied through the integration contract.
 - No premature abstraction, minimum complexity, no fallbacks unless required by functionality; diagnose root causes.
-- **Packaging.** Consumers install these packages as pinned git dependencies (`…#<sha>&path:packages/<name>`), so every shipping package keeps two hooks: `prepare` builds it (`dist/` is not committed) and `prepack` runs [scripts/pin-workspace-deps.mjs](scripts/pin-workspace-deps.mjs), which pins internal `workspace:*` deps to the commit being packed — they resolve to nothing outside this workspace. Manifests keep `workspace:*`; only the packed artifact differs. → [docs/usage.md](docs/usage.md#install)
+- **Packaging.** Git consumers resolve manifests before pack hooks. Shipping manifests must pin internal dependencies to immutable, already pushed Git package revisions; never `workspace:*` or a dynamically discovered current SHA. Root-only local overrides link workspace packages for development. `prepare` builds dist. Verify a clean external consumer install against the pushed exact revision; see [docs/usage.md](docs/usage.md#install).
 
 ## Verification
 

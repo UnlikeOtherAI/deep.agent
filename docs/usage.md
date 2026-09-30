@@ -18,32 +18,21 @@ import { createAgent, defineTool, z, InMemoryStore, StaticIdentityProvider } fro
 
 Requirements: read access to this private repo (`git` must be able to clone it — the shorthand `github:UnlikeOtherAI/deep.agent#<sha>&path:packages/agent` also works where git is configured for it), **pnpm**, and **Node ≥ 22**.
 
-**What pnpm does with that spec.** It clones the whole repo at `<sha>` into a temp dir and packs `packages/agent` from it. Two lifecycle hooks make that tarball usable outside this workspace:
+Git consumers resolve package dependencies before `prepack`. Internal dependencies therefore use immutable Git revisions in committed shipping manifests. `prepare` compiles each package. Root-only `pnpm.overrides` links the current identity and memory workspaces during repository development; it is not a consumer requirement. There is no manifest-rewriting hook.
 
-- `prepare` (`scripts/build-package.mjs`) compiles the package — `main`/`exports` point at `dist/`, which is not committed. pnpm runs the workspace's prepares in dependency order, so `@deep/memory` and `@deep/identity` are built first.
-- `prepack` (`scripts/pin-workspace-deps.mjs`) rewrites `@deep/agent`'s internal `workspace:*` dependencies into the **same git URL, pinned to the same commit**, pointing at `packages/memory` / `packages/identity`. Outside this monorepo `workspace:*` resolves to nothing, so without this the install fails at resolution. The committed manifests keep `workspace:*` — only the packed artifact differs, which is why the workspace, the `link:` consumer and the vendored copy are unaffected.
-
-**Installing the packages separately.** Only needed if you import `@deep/memory` / `@deep/identity` directly. Use the **identical URL form and commit** for all three — a different form (e.g. `github:` shorthand for one and `git+ssh://` for another) resolves to a *second copy* of the package, and two copies of `@deep/memory` means two `InMemoryStore` classes, the same class-identity trap as two zod installs:
-
-```
-pnpm add "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/agent" \
-         "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/memory" \
-         "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/identity"
-```
-
-**Upgrading** is a new `<sha>` in the spec — the pinned internal dependencies move with it, because they are rewritten at pack time from the commit you asked for.
+When memory changes, first push its tested commit, then update the agent manifest to that exact memory revision in a second commit. Identity may remain pinned to its last unchanged revision. Do not assume all three packages use the same SHA. If importing memory directly, use the exact spec in the selected agent manifest to avoid duplicate class identities. Verify with an empty external consumer installing the pushed agent revision, not only a local `pnpm pack`: `node scripts/verify-git-consumer.mjs <full-pushed-sha>`. The fixture uses no overrides and stays under ignored `.artifacts/`. Root builds and agent preparation explicitly build identity and memory first because Git dependency declarations do not imply local workspace build order.
 
 ## Create an agent
 
 ```ts
 import { createAgent } from '@deep/agent'
-import { RememberNinjaStore } from '@deep/memory'
+import { InMemoryStore } from '@deep/memory'
 import { UoaIdentityProvider } from '@deep/identity'
 
 const agent = createAgent({
   product:  'deepsignal',                             // memory namespace + scope
   model:    myModelClient,                            // a ModelClient the product supplies (provider-neutral)
-  memory:   new RememberNinjaStore({ url: process.env.REMEMBER_NINJA_URL, token: process.env.REMEMBER_NINJA_TOKEN }),
+  memory:   new InMemoryStore(), // development-only; product supplies its runtime store
   identity: new UoaIdentityProvider({ issuer: 'https://authentication.unlikeotherai.com' }),
   tools:    [ fundingMonitor, commodityMonitor, regulationMonitor ],  // the product's domain
   gate:     { defaultClassification: 'TENANT' },      // optional data-wall hook (redaction/audit: TODO)
@@ -221,7 +210,7 @@ The helpers never receive storage, queue, network, ACL or approval capability.
 
 `LearningProposal` can record `no-change`, propose new Markdown, or revise an
 included document at its exact base version. Its document roles are
-`knowledge`, `template`, `example`, `procedure` and `experience`; core identity
+`knowledge`, `template`, `example`, `procedure`, `experience`, `preference` and `constraint`; core identity
 and working-rule documents are intentionally outside the automatic role union.
 Evidence references are validated against the whole records selected into the
 bounded model context. A proposal can reference caller-derived independently
@@ -234,7 +223,7 @@ messages more exactly. The returned `LearningContextSelection` is audit data,
 not a capability or authorization grant; reload and reauthorize every source,
 document and base version immediately before persistence.
 
-Nessie is not yet a consumer of these helpers. Its planned adapter remains
+Nessie's integration workstream uses these helpers through its own metered adapter. It remains
 responsible for entitlement, disclosure basis, Ledger attribution, durable
 queueing, source resolution, document persistence and review UI. No
 remember.ninja credential, dual write, or `createAgent` migration is involved.
@@ -286,38 +275,19 @@ await agent.approve({ proposalId, approver })                // green-light → 
 - **Supplies:** `product` id, `sso` config, `memory` credentials, a `gate` policy, its `tools` (domain), optional `objectives`.
 - **Gets:** bounded learning helpers, per-principal memory, principal resolution + tenancy, gate + classification enforcement, tool orchestration + governance, the MCP surface. A product owns persistence and automatic application of the documented learning loop.
 
-## Integration status — Nessie is NOT yet a consumer
+## Integration status — bounded Nessie adoption
 
-An earlier version of this section claimed the Nessie integration was "proven",
-citing a `deep-agent-integration` branch, a `@nessie/deep-agent-bridge` package, and
-`nessie/docs/deep-agent-integration.md`. **None of those three exist** — verified
-against the Nessie checkout on 2026-08-06 by two independent reviewers. Nessie has no
-`@deep/*` dependency in any manifest and no `@deep/*` import in any tracked source
-file. [README.md](../README.md)'s table — *"Ancestor, not a consumer"* — was the
-accurate one.
+Nessie imports pinned standalone context and learning helpers. Its permanent
+learning integration keeps its own worker, Ledger, original actor attribution,
+source disclosure, queue and persistence. Remember remains the canonical learned
+Markdown service. This describes integration-workstream code, not deployed service
+readiness or verified arbitrary-browser competence.
 
-The **adapter pattern** the old text described is still the right shape, and is how
-every consumer plugs in: wrap your existing model layer as a `ModelClient`. But it is
-a design, not a delivered integration.
-
-**What a real Nessie migration needs**, from the same review:
-
-- A `ModelClient` / tool / callback **adapter**. Nessie's worker is coupled to
-  `@nessie/runtime`, `@nessie/schemas`, `@nessie/memory`, `@nessie/db` and Prisma —
-  28 of its 31 relevant source files import one of those. The adapter is the project;
-  the port is the easy part.
-- A production **memory** decision. `RememberNinjaStore` throws
-  `RememberNinjaNotWiredError` unless explicitly enabled and its JSON contract is
-  still TODO, so the hosted memory this README calls "the lock-in" cannot yet back a
-  live product. `InMemoryStore` proves types, not persistence.
-- A production **identity** decision — `StaticIdentityProvider` is not a substitute
-  for the SSO-backed provider under real tenancy.
-- CI read access to this private repo plus a pinned-SHA update policy. A sibling
-  `link:` is unsuitable for a live product.
-
-The first safe adoption is a **bounded new execution path behind a feature flag**,
-leaving Nessie's ledger, workflow, cancellation, audit and delivery ownership intact.
-Replacing `worker/src/run` wholesale is the wrong first move.
+`RememberLearningClient` is separate from the runner's `MemoryStore`. Products
+supply fresh request-bound UOA delegation and signed source-context headers;
+there is no static bearer adapter or guessed `/v1/memories` route. Products also
+own live authority and independent outcome checks. Nessie does not adopt
+`createAgent` or replace its execution loop.
 
 ## Consumers
 
@@ -332,7 +302,7 @@ Replacing `worker/src/run` wholesale is the wrong first move.
   requires this repo as a sibling checkout. Integration:
   `deepsignal.live/docs/deep-agent.md`.
 
-**Intended, not yet adopted — no `@deep/*` references today**
+**Intended, not yet adopted**
 
 - **docgen** (buildme.live) — its own domain over the same agent / memory / SSO / gate.
 - **DeepWater** (deepwater.live) — *also* the research **engine** behind the family; its
@@ -340,8 +310,6 @@ Replacing `worker/src/run` wholesale is the wrong first move.
   preferences and current work.
 - **DeepFinance** (deepfinance.live) — a **configuration** of DeepSignal (finance tools /
   corpus / brand).
-- **Nessie** (agentic Slack) — the **origin** of this core, and **not a consumer**. A
-  migration is planned (see *Integration status* above), but today Nessie still runs
-  its own agent and has no `@deep/*` dependency. Its only live relationship to this
-  repo is a `deep-agent-crawl` MCP connector over authenticated SSE — a service, not
-  the SDK.
+- **Nessie** — pinned standalone context and learning helpers, with its own runner
+  and product authority. Permanent-learning integration verification is distinct
+  from deployment and real-provider effectiveness.

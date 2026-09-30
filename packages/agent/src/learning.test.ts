@@ -280,3 +280,30 @@ test('requires metered inference and honors an already-aborted signal', async ()
     /stop learning/u,
   )
 })
+
+for (const role of ['preference', 'constraint'] as const) {
+  test(`${role} requires explicit human evidence and a separate support verifier`, async () => {
+    const instruction: LearningEvidence[] = [{ ...evidence[0]!, explicitHumanInstruction: true }]
+    const personal = { transition: 'new-document', role, markdown: 'Keep replies concise.',
+      applicability: 'The instructing person only.', uncertainty: 0.2,
+      evidenceIds: [instruction[0]!.id], outcomeEvidenceIds: [], supersedes: [] }
+    const producer = scriptedInference([JSON.stringify(personal)])
+    const result = await distilLearning({ evidence: instruction, documents: [], infer: producer.infer,
+      maxInputTokens: 5_000, maxOutputTokens: 500 })
+    const verifier = scriptedInference([JSON.stringify({ verdict: 'accepted',
+      supportedEvidenceIds: personal.evidenceIds, reasons: ['Direct scoped human correction.'] })])
+    assert.equal((await verifyLearning({ proposal: result.proposal, context: result.context,
+      infer: verifier.infer, maxInputTokens: 5_000, maxOutputTokens: 500 })).verdict, 'accepted')
+    assert.match(verifier.calls[0]!.prompt, /cannot certify a procedure or authorize activation/u)
+    const inferred = scriptedInference([JSON.stringify(personal)])
+    await assert.rejects(distilLearning({ evidence, documents: [], infer: inferred.infer,
+      maxInputTokens: 5_000, maxOutputTokens: 500 }), /explicit human instruction/u)
+    assert.throws(() => selectLearningContext({
+      evidence: [{ ...instruction[0]!, provenance: 'inferred' }], documents: [], maxInputTokens: 5_000,
+    }), /caller-observed human message/u)
+    const forged = await verifyLearning({ proposal: result.proposal,
+      context: { ...result.context, evidence: [{ ...instruction[0]!, kind: 'run' }] },
+      infer: verifier.infer, maxInputTokens: 5_000, maxOutputTokens: 500 })
+    assert.equal(forged.verdict, 'rejected')
+  })
+}

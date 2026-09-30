@@ -18,8 +18,6 @@
   "scripts": {
     "build": "node ../../scripts/build-package.mjs -p tsconfig.json",
     "prepare": "node ../../scripts/build-package.mjs -p tsconfig.json",
-    "prepack": "node ../../scripts/pin-workspace-deps.mjs",
-    "postpack": "node ../../scripts/pin-workspace-deps.mjs --restore",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint src --max-warnings=0",
     "pretest": "pnpm run typecheck",
