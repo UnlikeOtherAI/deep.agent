@@ -17,17 +17,15 @@
   ],
   "scripts": {
     "build": "node ../../scripts/build-package.mjs -p tsconfig.json",
-    "prepare": "node ../../scripts/build-package.mjs -p tsconfig.json",
-    "prepack": "node ../../scripts/pin-workspace-deps.mjs",
-    "postpack": "node ../../scripts/pin-workspace-deps.mjs --restore",
+    "prepare": "pnpm --filter @deep/identity build && pnpm --filter @deep/memory build && pnpm run build",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint src --max-warnings=0",
     "pretest": "pnpm run typecheck",
     "test": "node --test --import tsx \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "@deep/identity": "workspace:*",
-    "@deep/memory": "workspace:*",
+    "@deep/identity": "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#de90582cf450fba20a3c3e2a5d572df7f0512ab8&path:packages/identity",
+    "@deep/memory": "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#de90582cf450fba20a3c3e2a5d572df7f0512ab8&path:packages/memory",
     "zod": "3.25.76"
   }
 }

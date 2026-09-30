@@ -18,14 +18,13 @@
   "scripts": {
     "build": "node ../../scripts/build-package.mjs -p tsconfig.json",
     "prepare": "node ../../scripts/build-package.mjs -p tsconfig.json",
-    "prepack": "node ../../scripts/pin-workspace-deps.mjs",
-    "postpack": "node ../../scripts/pin-workspace-deps.mjs --restore",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint src --max-warnings=0",
     "pretest": "pnpm run typecheck",
     "test": "node --test --import tsx \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "zod": "3.25.76"
+    "zod": "3.25.76",
+    "@remember-ninja/learning": "git+ssh://git@github.com/UnlikeOtherAI/remember.ninja.git#ef302ee5df9d41e1024021170f4061baf4c37d7b&path:packages/learning"
   }
 }

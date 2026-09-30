@@ -1,31 +1,18 @@
-# deep.agent — Memory
+# Memory integration
 
-Server-side, per-principal memory via the **remember.ninja** API (the hosted service — **not** the CLI). This is the **lock-in**: the model of the user / org lives on our servers, namespaced per **product × principal**, fed only through the gate.
+Remember.ninja owns canonical learned Markdown, revision state, source lineage and erasure. `@deep/memory` re-exports `RememberLearningClient` and its input/output types directly from the pinned `@remember-ninja/learning` package. There are no parallel wire DTOs, static bearer credentials, or guessed memory endpoints.
 
-## Namespacing
+```ts
+import { RememberLearningClient } from '@deep/memory'
+const client = new RememberLearningClient({
+  baseUrl: 'https://api.remember.ninja',
+  headers: async ({ endpoint, operation, body }) => brokerHeaders({ endpoint, operation, body }),
+})
+await client.call('discover', { query: 'export report', limit: 5, mode: 'production' })
+```
 
-Memory is keyed `{product}/{org|team|user}`. So DeepSignal's memory of a user and Doggen's memory of the *same* user are **isolated by default** — a user present in multiple products does not bleed context between them; cross-product sharing is never automatic.
+The consuming product supplies the request-bound header broker, current source authorization, historical human attribution, destination scope, verification trials and approvals. The client validates canonical endpoint schemas; it cannot grant access. Personal and explicitly shared cohorts retain the service contract's distinct authorization. Source graphs include each revision's cohort; titles, snippets and complete procedures remain permission-first.
 
-## What it holds (grounded vs personal split)
+The canonical client is separate from the runner's local `MemoryStore` interface. `InMemoryStore` remains a development utility, not a durable learned authority. The previous disabled `RememberNinjaStore` and its optional enabled/static-bearer path have been removed; consumers migrate explicitly to the canonical client and product broker.
 
-- **World facts** are **not** stored as memory — they are looked up + **cited** from the product's corpora (so the agent never "remembers" a stale fact).
-- **Memory holds the *principal*** — objectives, threads, preferences, past conclusions, decisions, and **outcomes**. This split is the main defence against the way agent memory usually erodes trust.
-
-## Outcome-weighted
-
-The experience loop ([self-improving.md](self-improving.md)) writes outcomes back, so recall **re-ranks by what actually worked** for this principal — not by recency or frequency. Embeddings power semantic recall; salience-based retention + decay keep it curated, not hoarded.
-
-## Gated
-
-Only **redacted, classified** content ever enters memory ([identity-and-data-separation.md](identity-and-data-separation.md)). Connector / email-derived content stays **RESTRICTED and per-user**; it can inform that user's own colleague but never becomes shared or cross-tenant memory.
-
-## Provenance, freshness & agent writes
-
-Memory that accumulates unchecked becomes **authoritative-sounding misinformation** — the failure mode that turns the lock-in into a liability. Two guards:
-
-- **Every item carries provenance + freshness.** Provenance = *observed-from-source / inferred-by-model / confirmed-by-user / imported*; freshness = written-at + last-verified → a **staleness** flag surfaced on recall, so the agent never treats an old inference as a current fact.
-- **Agent-written memory is the dangerous class.** An agent storing its own inference as a confirmed fact quietly corrupts future runs. Agent-initiated writes that create or modify a fact are **verified before they are trusted** (high-stakes ones gated like an action), and facts are **superseded, never silently overwritten** (`SUPERSEDES` / `CONTRADICTS`) — history is kept, and a changed constraint flags dependent conclusions for review.
-
-## Contract (sketch)
-
-`read / write / search` by `{namespace, principal}`; every write carries `classification + provenance`; search returns ranked, outcome-weighted hits. The exact API is remember.ninja's; deep.agent's `@deep/memory` wraps it with the namespacing + classification rules above.
+Saved instructions, independently supported evidence, and activation are separate. Complete materialisation, use outcomes, source invalidation, suppression and erasure are Remember operations. A client call or helper verifier result is not live deployment proof, an access grant, or a successful execution trial.

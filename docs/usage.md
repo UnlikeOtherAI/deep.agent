@@ -18,32 +18,21 @@ import { createAgent, defineTool, z, InMemoryStore, StaticIdentityProvider } fro
 
 Requirements: read access to this private repo (`git` must be able to clone it — the shorthand `github:UnlikeOtherAI/deep.agent#<sha>&path:packages/agent` also works where git is configured for it), **pnpm**, and **Node ≥ 22**.
 
-**What pnpm does with that spec.** It clones the whole repo at `<sha>` into a temp dir and packs `packages/agent` from it. Two lifecycle hooks make that tarball usable outside this workspace:
+Git consumers resolve package dependencies before `prepack`. Internal dependencies therefore use immutable Git revisions in committed shipping manifests. `prepare` compiles each package. Root-only `pnpm.overrides` links the current identity and memory workspaces during repository development; it is not a consumer requirement. There is no manifest-rewriting hook.
 
-- `prepare` (`scripts/build-package.mjs`) compiles the package — `main`/`exports` point at `dist/`, which is not committed. pnpm runs the workspace's prepares in dependency order, so `@deep/memory` and `@deep/identity` are built first.
-- `prepack` (`scripts/pin-workspace-deps.mjs`) rewrites `@deep/agent`'s internal `workspace:*` dependencies into the **same git URL, pinned to the same commit**, pointing at `packages/memory` / `packages/identity`. Outside this monorepo `workspace:*` resolves to nothing, so without this the install fails at resolution. The committed manifests keep `workspace:*` — only the packed artifact differs, which is why the workspace, the `link:` consumer and the vendored copy are unaffected.
-
-**Installing the packages separately.** Only needed if you import `@deep/memory` / `@deep/identity` directly. Use the **identical URL form and commit** for all three — a different form (e.g. `github:` shorthand for one and `git+ssh://` for another) resolves to a *second copy* of the package, and two copies of `@deep/memory` means two `InMemoryStore` classes, the same class-identity trap as two zod installs:
-
-```
-pnpm add "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/agent" \
-         "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/memory" \
-         "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#<sha>&path:packages/identity"
-```
-
-**Upgrading** is a new `<sha>` in the spec — the pinned internal dependencies move with it, because they are rewritten at pack time from the commit you asked for.
+When memory changes, first push its tested commit, then update the agent manifest to that exact memory revision in a second commit. Identity may remain pinned to its last unchanged revision. Do not assume all three packages use the same SHA. If importing memory directly, use the exact spec in the selected agent manifest to avoid duplicate class identities. Verify with an empty external consumer installing the pushed agent revision, not only a local `pnpm pack`: `node scripts/verify-git-consumer.mjs <full-pushed-sha>`. The fixture uses no overrides and stays under ignored `.artifacts/`. Root builds and agent preparation explicitly build identity and memory first because Git dependency declarations do not imply local workspace build order.
 
 ## Create an agent
 
 ```ts
 import { createAgent } from '@deep/agent'
-import { RememberNinjaStore } from '@deep/memory'
+import { InMemoryStore } from '@deep/memory'
 import { UoaIdentityProvider } from '@deep/identity'
 
 const agent = createAgent({
   product:  'deepsignal',                             // memory namespace + scope
   model:    myModelClient,                            // a ModelClient the product supplies (provider-neutral)
-  memory:   new RememberNinjaStore({ url: process.env.REMEMBER_NINJA_URL, token: process.env.REMEMBER_NINJA_TOKEN }),
+  memory:   new InMemoryStore(), // development-only; product supplies its runtime store
   identity: new UoaIdentityProvider({ issuer: 'https://authentication.unlikeotherai.com' }),
   tools:    [ fundingMonitor, commodityMonitor, regulationMonitor ],  // the product's domain
   gate:     { defaultClassification: 'TENANT' },      // optional data-wall hook (redaction/audit: TODO)
@@ -306,10 +295,7 @@ a design, not a delivered integration.
   `@nessie/runtime`, `@nessie/schemas`, `@nessie/memory`, `@nessie/db` and Prisma —
   28 of its 31 relevant source files import one of those. The adapter is the project;
   the port is the easy part.
-- A production **memory** decision. `RememberNinjaStore` throws
-  `RememberNinjaNotWiredError` unless explicitly enabled and its JSON contract is
-  still TODO, so the hosted memory this README calls "the lock-in" cannot yet back a
-  live product. `InMemoryStore` proves types, not persistence.
+- A production **memory** decision. `RememberLearningClient` from `@deep/memory` is the canonical generated service client, separate from the runner's `MemoryStore`. The product supplies fresh request-bound UOA delegation and signed source-context headers. There is no static bearer adapter or guessed `/v1/memories` route.
 - A production **identity** decision — `StaticIdentityProvider` is not a substitute
   for the SSO-backed provider under real tenancy.
 - CI read access to this private repo plus a pinned-SHA update policy. A sibling

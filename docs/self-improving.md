@@ -77,3 +77,7 @@ The loop needs a scorecard, or "self-improving" optimises the wrong thing. For a
 - Reasoning / outcome **schema** in remember.ninja (structured vs free-text); how outcomes are captured (explicit + implicit + realised impact).
 - Cross-product / cross-user **pattern & skill sharing** vs strict per-tenant isolation.
 - Skill **security / sandboxing** model; promotion **thresholds**; the **eval harness**.
+
+## Explicit personal instructions
+
+The bounded helpers accept `preference` and `constraint` roles. Their cited basis must include a caller-attested `explicitHumanInstruction` message with observed or explicitly confirmed provenance. The product assigns this structural marker from the actual source human and judges instruction meaning; the helper never infers identity or permission from text. The independent verifier checks the exact scoped instruction against complete evidence. This support does not prove execution success or authorize sharing, activation or actions. Procedure activation still requires fresh uncoached trials owned by the product and Remember.

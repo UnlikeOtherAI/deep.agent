@@ -36,3 +36,7 @@ Architecture → [architecture.md](architecture.md) · Self-improving → [self-
 ## Stack
 
 pnpm · TypeScript (strict) · Node ≥22 · ESM · `@modelcontextprotocol/sdk` (MCP). Memory via the **remember.ninja** API. Mirrors the family stack.
+
+## Current learning boundary
+
+Remember is the canonical learned-document authority. deep.agent supplies storage-free proposal and independent support verification, plus the canonical typed Remember client. Human instruction support and execution verification remain separate; products own source authorization, historical identity, approvals, trial execution and rollout.
