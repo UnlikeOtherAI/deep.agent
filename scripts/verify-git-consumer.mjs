@@ -22,7 +22,7 @@ const run = (command, args) => {
   if (result.error) throw result.error
   assert.equal(result.status, 0, `${command} failed`)
 }
-run('pnpm', ['install', '--child-concurrency=2'])
+run('pnpm', ['install', '--child-concurrency=1'])
 assert.doesNotMatch(readFileSync(resolve(fixture, 'pnpm-lock.yaml'), 'utf8'), /workspace:/)
 run(execPath, ['--input-type=module', '-e', `
   import assert from 'node:assert/strict';
