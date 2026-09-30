@@ -52,8 +52,8 @@ importers:
   packages/memory:
     dependencies:
       '@remember-ninja/learning':
-        specifier: git+ssh://git@github.com/UnlikeOtherAI/remember.ninja.git#ef302ee5df9d41e1024021170f4061baf4c37d7b&path:packages/learning
-        version: git+https://git@github.com:UnlikeOtherAI/remember.ninja.git#ef302ee5df9d41e1024021170f4061baf4c37d7b&path:packages/learning
+        specifier: git+ssh://git@github.com/UnlikeOtherAI/remember.ninja.git#a5ea304d0f2627000e18975717e743983f6b0fcd&path:packages/learning
+        version: git+https://git@github.com:UnlikeOtherAI/remember.ninja.git#a5ea304d0f2627000e18975717e743983f6b0fcd&path:packages/learning
       zod:
         specifier: 3.25.76
         version: 3.25.76
@@ -274,8 +274,8 @@ packages:
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
 
-  '@remember-ninja/learning@git+https://git@github.com:UnlikeOtherAI/remember.ninja.git#ef302ee5df9d41e1024021170f4061baf4c37d7b&path:packages/learning':
-    resolution: {commit: ef302ee5df9d41e1024021170f4061baf4c37d7b, path: packages/learning, repo: git@github.com:UnlikeOtherAI/remember.ninja.git, type: git}
+  '@remember-ninja/learning@git+https://git@github.com:UnlikeOtherAI/remember.ninja.git#a5ea304d0f2627000e18975717e743983f6b0fcd&path:packages/learning':
+    resolution: {commit: a5ea304d0f2627000e18975717e743983f6b0fcd, path: packages/learning, repo: git@github.com:UnlikeOtherAI/remember.ninja.git, type: git}
     version: 0.1.0
 
   '@types/estree@1.0.9':
@@ -845,7 +845,7 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
-  '@remember-ninja/learning@git+https://git@github.com:UnlikeOtherAI/remember.ninja.git#ef302ee5df9d41e1024021170f4061baf4c37d7b&path:packages/learning':
+  '@remember-ninja/learning@git+https://git@github.com:UnlikeOtherAI/remember.ninja.git#a5ea304d0f2627000e18975717e743983f6b0fcd&path:packages/learning':
     dependencies:
       zod: 4.6.5
 

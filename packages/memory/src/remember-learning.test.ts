@@ -39,3 +39,22 @@ test('canonical client rejects unavailable authority and malformed successful co
   })
   await assert.rejects(malformed.call('health', {}))
 })
+
+test('canonical write readiness and scoped receipt keep distinct broker bindings', async () => {
+  const bindings: { endpoint: string, operation: string, body: unknown }[] = []
+  const client = new RememberLearningClient({
+    baseUrl: 'https://api.remember.ninja',
+    headers: (binding) => { bindings.push(binding); return Promise.resolve({}) },
+    fetch: (url) => Promise.resolve(Response.json({ status: 'success',
+      data: (url instanceof Request ? url.url : url.toString()).endsWith('/receipt')
+        ? null : { acknowledged: true } })),
+  })
+  assert.deepEqual(await client.call('writeHealth', {}), { acknowledged: true })
+  const receipt = { idempotencyKey: 'admission-1', cohort: { scope: 'personal' as const,
+    organizationId: 'org-1', subject: 'human-1', teamId: null, agentId: 'agent-1' } }
+  assert.equal(await client.call('receipt', receipt), null)
+  assert.deepEqual(bindings, [
+    { endpoint: 'writeHealth', operation: 'memory.write', body: {} },
+    { endpoint: 'receipt', operation: 'memory.read', body: receipt },
+  ])
+})

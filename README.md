@@ -10,7 +10,7 @@ Kept honest deliberately — an aspirational adoption list makes other teams ass
 |---|---|---|
 | **DeepTest** (deeptest.live) | **Consumer** | Vendored: full copy at `vendor/deep.agent/`, wired into its pnpm workspace, consumed as `@deep/agent: workspace:*` |
 | **DeepSignal** (deepsignal.live) | **Consumer** | Filesystem link: `"@deep/agent": "link:../../../deep.agent/packages/agent"` — requires this repo as a sibling checkout |
-| **Nessie** | **Ancestor, not a consumer** | This core was lifted *from* Nessie ([EXTRACTION.md](EXTRACTION.md), copy-only, 2026-06-15). Nessie was deliberately left untouched and still runs its own code — it has no `@deep/*` dependency |
+| **Nessie** | **Pinned standalone helpers** | Uses bounded context and learning helpers while retaining its own worker, authorization, Ledger and persistence. The permanent-learning integration is being verified in its integration workstream; this is not a runner replacement or a deployment claim |
 | **Doggen** (buildme.live), **DeepWater**, **DeepFinance** | **Intended, not yet adopted** | No `@deep/*` references today |
 
 **Distribution:** the `@deep/*` packages are `private: true` at version `0.0.0` — there is no registry install. Three mechanisms:

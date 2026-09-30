@@ -210,7 +210,7 @@ The helpers never receive storage, queue, network, ACL or approval capability.
 
 `LearningProposal` can record `no-change`, propose new Markdown, or revise an
 included document at its exact base version. Its document roles are
-`knowledge`, `template`, `example`, `procedure` and `experience`; core identity
+`knowledge`, `template`, `example`, `procedure`, `experience`, `preference` and `constraint`; core identity
 and working-rule documents are intentionally outside the automatic role union.
 Evidence references are validated against the whole records selected into the
 bounded model context. A proposal can reference caller-derived independently
@@ -223,7 +223,7 @@ messages more exactly. The returned `LearningContextSelection` is audit data,
 not a capability or authorization grant; reload and reauthorize every source,
 document and base version immediately before persistence.
 
-Nessie is not yet a consumer of these helpers. Its planned adapter remains
+Nessie's integration workstream uses these helpers through its own metered adapter. It remains
 responsible for entitlement, disclosure basis, Ledger attribution, durable
 queueing, source resolution, document persistence and review UI. No
 remember.ninja credential, dual write, or `createAgent` migration is involved.
@@ -275,35 +275,19 @@ await agent.approve({ proposalId, approver })                // green-light → 
 - **Supplies:** `product` id, `sso` config, `memory` credentials, a `gate` policy, its `tools` (domain), optional `objectives`.
 - **Gets:** bounded learning helpers, per-principal memory, principal resolution + tenancy, gate + classification enforcement, tool orchestration + governance, the MCP surface. A product owns persistence and automatic application of the documented learning loop.
 
-## Integration status — Nessie is NOT yet a consumer
+## Integration status — bounded Nessie adoption
 
-An earlier version of this section claimed the Nessie integration was "proven",
-citing a `deep-agent-integration` branch, a `@nessie/deep-agent-bridge` package, and
-`nessie/docs/deep-agent-integration.md`. **None of those three exist** — verified
-against the Nessie checkout on 2026-08-06 by two independent reviewers. Nessie has no
-`@deep/*` dependency in any manifest and no `@deep/*` import in any tracked source
-file. [README.md](../README.md)'s table — *"Ancestor, not a consumer"* — was the
-accurate one.
+Nessie imports pinned standalone context and learning helpers. Its permanent
+learning integration keeps its own worker, Ledger, original actor attribution,
+source disclosure, queue and persistence. Remember remains the canonical learned
+Markdown service. This describes integration-workstream code, not deployed service
+readiness or verified arbitrary-browser competence.
 
-The **adapter pattern** the old text described is still the right shape, and is how
-every consumer plugs in: wrap your existing model layer as a `ModelClient`. But it is
-a design, not a delivered integration.
-
-**What a real Nessie migration needs**, from the same review:
-
-- A `ModelClient` / tool / callback **adapter**. Nessie's worker is coupled to
-  `@nessie/runtime`, `@nessie/schemas`, `@nessie/memory`, `@nessie/db` and Prisma —
-  28 of its 31 relevant source files import one of those. The adapter is the project;
-  the port is the easy part.
-- A production **memory** decision. `RememberLearningClient` from `@deep/memory` is the canonical generated service client, separate from the runner's `MemoryStore`. The product supplies fresh request-bound UOA delegation and signed source-context headers. There is no static bearer adapter or guessed `/v1/memories` route.
-- A production **identity** decision — `StaticIdentityProvider` is not a substitute
-  for the SSO-backed provider under real tenancy.
-- CI read access to this private repo plus a pinned-SHA update policy. A sibling
-  `link:` is unsuitable for a live product.
-
-The first safe adoption is a **bounded new execution path behind a feature flag**,
-leaving Nessie's ledger, workflow, cancellation, audit and delivery ownership intact.
-Replacing `worker/src/run` wholesale is the wrong first move.
+`RememberLearningClient` is separate from the runner's `MemoryStore`. Products
+supply fresh request-bound UOA delegation and signed source-context headers;
+there is no static bearer adapter or guessed `/v1/memories` route. Products also
+own live authority and independent outcome checks. Nessie does not adopt
+`createAgent` or replace its execution loop.
 
 ## Consumers
 
@@ -318,7 +302,7 @@ Replacing `worker/src/run` wholesale is the wrong first move.
   requires this repo as a sibling checkout. Integration:
   `deepsignal.live/docs/deep-agent.md`.
 
-**Intended, not yet adopted — no `@deep/*` references today**
+**Intended, not yet adopted**
 
 - **docgen** (buildme.live) — its own domain over the same agent / memory / SSO / gate.
 - **DeepWater** (deepwater.live) — *also* the research **engine** behind the family; its
@@ -326,8 +310,6 @@ Replacing `worker/src/run` wholesale is the wrong first move.
   preferences and current work.
 - **DeepFinance** (deepfinance.live) — a **configuration** of DeepSignal (finance tools /
   corpus / brand).
-- **Nessie** (agentic Slack) — the **origin** of this core, and **not a consumer**. A
-  migration is planned (see *Integration status* above), but today Nessie still runs
-  its own agent and has no `@deep/*` dependency. Its only live relationship to this
-  repo is a `deep-agent-crawl` MCP connector over authenticated SSE — a service, not
-  the SDK.
+- **Nessie** — pinned standalone context and learning helpers, with its own runner
+  and product authority. Permanent-learning integration verification is distinct
+  from deployment and real-provider effectiveness.

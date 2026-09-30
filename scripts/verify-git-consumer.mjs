@@ -34,4 +34,5 @@ run(execPath, ['--input-type=module', '-e', `
   const client = new RememberLearningClient({ baseUrl: 'https://api.remember.ninja',
     headers: async () => ({}), fetch: async () => Response.json({ status: 'success', data: { acknowledged: true } }) });
   assert.deepEqual(await client.call('health', {}), { acknowledged: true });
+  assert.deepEqual(await client.call('writeHealth', {}), { acknowledged: true });
 `])

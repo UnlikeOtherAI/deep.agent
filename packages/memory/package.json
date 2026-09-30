@@ -25,6 +25,6 @@
   },
   "dependencies": {
     "zod": "3.25.76",
-    "@remember-ninja/learning": "git+ssh://git@github.com/UnlikeOtherAI/remember.ninja.git#ef302ee5df9d41e1024021170f4061baf4c37d7b&path:packages/learning"
+    "@remember-ninja/learning": "git+ssh://git@github.com/UnlikeOtherAI/remember.ninja.git#a5ea304d0f2627000e18975717e743983f6b0fcd&path:packages/learning"
   }
 }
