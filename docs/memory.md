@@ -11,7 +11,7 @@ const client = new RememberLearningClient({
 await client.call('discover', { query: 'export report', limit: 5, mode: 'production' })
 ```
 
-The consuming product supplies the request-bound header broker, current source authorization, historical human attribution, destination scope, verification trials and approvals. The client validates canonical endpoint schemas; it cannot grant access. Personal and explicitly shared cohorts retain the service contract's distinct authorization. Source graphs include each revision's cohort; titles, snippets and complete procedures remain permission-first.
+The consuming product supplies the request-bound header broker, current source authorization, a `beforeResult` callback that rechecks original authority after the full response body is parsed, historical human attribution, destination scope, verification trials and approvals. The client validates canonical endpoint schemas; it cannot grant access. Both personal and shared cohorts require exact UOA organisation/team/agent references. Personal additionally names its original subject within that team; null-team personal memories are refused. Source graphs retain private subject restrictions as well as team containment. A classifier cannot broaden audience or turn a saved actor tuple into execution authority. Titles, snippets and complete procedures remain permission-first.
 
 The canonical client is separate from the runner's local `MemoryStore` interface. `InMemoryStore` remains a development utility, not a durable learned authority. The previous disabled `RememberNinjaStore` and its optional enabled/static-bearer path have been removed; consumers migrate explicitly to the canonical client and product broker.
 
