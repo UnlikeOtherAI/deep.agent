@@ -51,10 +51,34 @@ test('canonical write readiness and scoped receipt keep distinct broker bindings
   })
   assert.deepEqual(await client.call('writeHealth', {}), { acknowledged: true })
   const receipt = { idempotencyKey: 'admission-1', cohort: { scope: 'personal' as const,
-    organizationId: 'org-1', subject: 'human-1', teamId: null, agentId: 'agent-1' } }
+    organizationId: 'org-1', subject: 'human-1', teamId: 'team-1', agentId: 'agent-1' } }
   assert.equal(await client.call('receipt', receipt), null)
   assert.deepEqual(bindings, [
     { endpoint: 'writeHealth', operation: 'memory.write', body: {} },
     { endpoint: 'receipt', operation: 'memory.read', body: receipt },
   ])
+})
+
+test('the shared client refuses personal memory without a team before sending credentials', async () => {
+  let contacted = false
+  const client = new RememberLearningClient({
+    baseUrl: 'https://api.remember.ninja',
+    headers: () => { contacted = true; return Promise.resolve({}) },
+    fetch: () => { contacted = true; return Promise.resolve(Response.json({ status: 'success', data: null })) },
+  })
+  await assert.rejects(client.call('receipt', { idempotencyKey: 'legacy-key', cohort: {
+    scope: 'personal', organizationId: 'org', subject: 'alice', agentId: 'assistant', teamId: null,
+  } } as never))
+  assert.equal(contacted, false)
+})
+
+test('the shared client preserves the original-authority result delivery guard', async () => {
+  let checked = false
+  const client = new RememberLearningClient({
+    baseUrl: 'https://api.remember.ninja', headers: () => Promise.resolve({}),
+    fetch: () => Promise.resolve(Response.json({ status: 'success', data: { acknowledged: true } })),
+    beforeResult: () => { checked = true; return Promise.reject(new Error('revoked-original-source')) },
+  })
+  await assert.rejects(client.call('health', {}), /revoked-original-source/)
+  assert.equal(checked, true)
 })

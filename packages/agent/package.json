@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@deep/identity": "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#de90582cf450fba20a3c3e2a5d572df7f0512ab8&path:packages/identity",
-    "@deep/memory": "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#c8f76ad301a14e7dce6cd98dffd1778a1ab66711&path:packages/memory",
+    "@deep/memory": "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#40ca954094aae72e19788ddbff46aa72f9c97a29&path:packages/memory",
     "zod": "3.25.76"
   }
 }
