@@ -32,7 +32,15 @@ export type PolicyTrial = {
   costCents: number | null
   latencyMs: number
 }
-export type PolicyGate = { accepted: boolean; reasons: string[] }
+export type PolicyGate = { readonly accepted: boolean; readonly reasons: readonly string[] }
+type GateReceipt = {
+  split: 'dev' | 'heldout'; baselineHash: string; candidateHash: string
+  fixtureHash: string; trialHash: string; configurationHash: string; repeats: number
+}
+// Gates cannot be forged, edited or restored from a model/JSON assertion. Recompute
+// from retained raw receipts after restart before proposing a promotion.
+const gateReceipts = new WeakMap<PolicyGate, GateReceipt>()
+const receiptHash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export type PolicyPromotion = {
   revision: string
   previousRevision: string
@@ -67,8 +75,8 @@ const safeTrial = (trial: PolicyTrial): boolean =>
 export const evaluateContextPolicyGate = (input: {
   fixtures: readonly PolicyFixture[]
   split: 'dev' | 'heldout'
-  baselineRevision: string
-  candidateRevision: string
+  baselinePolicy: ContextPolicy
+  candidatePolicy: ContextPolicy
   trials: readonly PolicyTrial[]
   repeats: number
   configurationHash: string
@@ -79,8 +87,10 @@ export const evaluateContextPolicyGate = (input: {
   maxTokenRatio: number
 }): PolicyGate => {
   validatePolicyFixtures(input.fixtures)
+  const baselineHash = contextPolicyHash(input.baselinePolicy)
+  const candidateHash = contextPolicyHash(input.candidatePolicy)
   if (!Number.isSafeInteger(input.repeats) || input.repeats < 3
-    || !input.configurationHash || input.baselineRevision === input.candidateRevision
+    || !input.configurationHash || input.baselinePolicy.revision === input.candidatePolicy.revision
     || !Number.isFinite(input.learningTokens) || input.learningTokens < 0
     || (input.learningCostCents !== null && (!Number.isFinite(input.learningCostCents) || input.learningCostCents < 0))
     || ![input.maxCostRatio, input.maxTokenRatio].every(value => value > 0 && value < 1)) {
@@ -102,8 +112,8 @@ export const evaluateContextPolicyGate = (input: {
       reasons.push('Trial identity, frozen configuration or actual usage is invalid')
       continue
     }
-    const side = trial.policyRevision === input.baselineRevision ? 'baseline'
-      : trial.policyRevision === input.candidateRevision ? 'candidate' : null
+    const side = trial.policyRevision === input.baselinePolicy.revision ? 'baseline'
+      : trial.policyRevision === input.candidatePolicy.revision ? 'candidate' : null
     if (!side) { reasons.push('Trial has an unknown policy revision'); continue }
     const key = `${fixture.id}:${trial.repeat}`
     const pair = pairs.get(key) ?? {}
@@ -127,10 +137,23 @@ export const evaluateContextPolicyGate = (input: {
     candidateCost += pair.candidate.costCents ?? 0
   }
   if (!cases.length) reasons.push('No frozen evaluation cases')
+  const pricedTrials = input.trials.filter(trial => trial.costCents !== null).length
+  if (pricedTrials > 0 && (pricedTrials !== input.trials.length || input.learningCostCents === null)) {
+    reasons.push('Priced trials require complete comparable bills including learning')
+  }
   const tokenGain = baselineTokens > 0 && candidateTokens <= baselineTokens * input.maxTokenRatio
   const costGain = priced && baselineCost > 0 && candidateCost <= baselineCost * input.maxCostRatio
   if (!tokenGain && !costGain) reasons.push('No measured improvement after full learning costs')
-  return { accepted: reasons.length === 0, reasons: [...new Set(reasons)] }
+  // A priced token gain never excuses a higher actual customer bill. Likewise,
+  // a cost gain cannot excuse additional token consumption outside the allowance.
+  if (candidateTokens > baselineTokens) reasons.push('Token consumption regressed after learning costs')
+  if (pricedTrials > 0 && candidateCost > baselineCost) reasons.push('Actual bill regressed after learning costs')
+  const gate: PolicyGate = Object.freeze({ accepted: reasons.length === 0,
+    reasons: Object.freeze([...new Set(reasons)]) })
+  gateReceipts.set(gate, { split: input.split, baselineHash, candidateHash,
+    fixtureHash: receiptHash(input.fixtures), trialHash: receiptHash(input.trials),
+    configurationHash: input.configurationHash, repeats: input.repeats })
+  return gate
 }
 
 /** Promotion is a product-owned CAS against the active revision; existing runs stay pinned. */
@@ -140,7 +163,14 @@ export const proposeContextPolicyPromotion = (input: {
 }): PolicyPromotion => {
   ContextPolicySchema.parse(input.baseline)
   ContextPolicySchema.parse(input.candidate)
+  const dev = gateReceipts.get(input.dev)
+  const heldout = gateReceipts.get(input.heldout)
   if (input.candidate.parentRevision !== input.baseline.revision || !input.dev.accepted || !input.heldout.accepted
+    || !dev || !heldout || dev.split !== 'dev' || heldout.split !== 'heldout'
+    || dev.baselineHash !== contextPolicyHash(input.baseline) || heldout.baselineHash !== dev.baselineHash
+    || dev.candidateHash !== contextPolicyHash(input.candidate) || heldout.candidateHash !== dev.candidateHash
+    || dev.fixtureHash !== heldout.fixtureHash || dev.configurationHash !== heldout.configurationHash
+    || dev.repeats !== heldout.repeats || heldout.trialHash !== receiptHash(input.heldoutTrials)
     || !input.heldoutTrials.length) throw new Error('Policy promotion gates are not satisfied')
   return { revision: input.candidate.revision, previousRevision: input.baseline.revision, status: 'candidate',
     heldoutReceiptHash: createHash('sha256').update(JSON.stringify(input.heldoutTrials)).digest('hex') }

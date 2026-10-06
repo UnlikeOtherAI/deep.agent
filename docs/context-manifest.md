@@ -46,7 +46,12 @@ three or more fresh paired trials per case with identical route/effort/root
 configuration and independently observed outcome, assignment, authority,
 protocol and evidence receipts. Every trial must carry actual wire usage.
 Promotion needs measured token or fully priced cost improvement after the full
-proposal/search/evaluation bill. Unpriced trials cannot claim monetary savings.
+proposal/search/evaluation bill, with no token or actual-bill regression. Priced
+trials require a fully priced learning bill; unpriced trials cannot claim
+monetary savings. Promotion binds both policy contents, distinct dev and heldout
+splits, frozen fixture set, configuration and exact trial receipts. Gate handles
+are process-local and immutable: after restart, recompute them from retained raw
+receipts before proposing activation.
 `proposeContextPolicyPromotion` returns an inactive candidate: the product owns
 finite evaluation admission, persistence, explicit activation CAS and rollback;
 a typed result is not proof that any live evaluation ran. Existing runs retain
