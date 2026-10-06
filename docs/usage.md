@@ -22,6 +22,11 @@ Git consumers resolve package dependencies before `prepack`. Internal dependenci
 
 When memory changes, first push its tested commit, then update the agent manifest to that exact memory revision in a second commit. Identity may remain pinned to its last unchanged revision. Do not assume all three packages use the same SHA. If importing memory directly, use the exact spec in the selected agent manifest to avoid duplicate class identities. Verify with an empty external consumer installing the pushed agent revision, not only a local `pnpm pack`: `node scripts/verify-git-consumer.mjs <full-pushed-sha>`. The fixture uses no overrides and stays under ignored `.artifacts/`. Root builds and agent preparation explicitly build identity and memory first because Git dependency declarations do not imply local workspace build order.
 
+The consumer check runs on Windows, macOS and Linux with the repository's pinned
+pnpm version. Each invocation creates a fresh fixture, so retrying the same pushed
+revision does not reuse a previous install. It checks the published context-manifest
+and managed-view exports as well as the learning exports.
+
 ## Create an agent
 
 ```ts
