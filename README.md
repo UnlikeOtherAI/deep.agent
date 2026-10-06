@@ -21,7 +21,7 @@ Kept honest deliberately — an aspirational adoption list makes other teams ass
 | **Vendoring** | frozen copy at `vendor/deep.agent/`, wired into the consumer's pnpm workspace | air-gapped builds, or a consumer that must patch the core |
 | **Filesystem link** | `"@deep/agent": "link:../../deep.agent/packages/agent"` | hacking on both repos at once; breaks anywhere the sibling checkout is absent |
 
-The GitHub dependency needs nothing else: pnpm clones the repo, `prepare` builds the package, and `prepack` pins `@deep/memory` + `@deep/identity` to the **same commit**, so they install alongside it (and `@deep/agent` re-exports both). Requires read access to this private repo and Node ≥ 22. → [docs/usage.md](docs/usage.md#install)
+The GitHub dependency needs nothing else: pnpm clones the repo and `prepare` builds the package. The committed shipping manifests pin `@deep/memory` and `@deep/identity` to pushed immutable revisions, so they install alongside it without rewriting manifests during packaging (and `@deep/agent` re-exports both). Requires read access to this private repo and Node ≥ 22. → [docs/usage.md](docs/usage.md#install)
 
 **Giving a consumer's CI that read access** — a fine-grained token or a deploy key, held as a repository secret and never written into a workflow file or any tracked file → [docs/ci-access.md](docs/ci-access.md)
 
