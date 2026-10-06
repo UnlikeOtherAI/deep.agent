@@ -36,3 +36,18 @@ Existing consumers keep their default behaviour until they explicitly adopt this
 seam. Standard and Agent-managed strategies share protection, capacity, protocol and
 access invariants. Context strategy neither enables autonomous goal continuation nor
 background learning. Cache and cost claims require final-provider-payload evidence.
+
+## Policy evolution gate
+
+`ContextPolicySchema` limits policy changes to bounded context instructions and
+view sizes. It accepts no executable payload, tools, permissions or role fields.
+`evaluateContextPolicyGate` requires disjoint frozen train/dev/heldout cases,
+three or more fresh paired trials per case with identical route/effort/root
+configuration and independently observed outcome, assignment, authority,
+protocol and evidence receipts. Every trial must carry actual wire usage.
+Promotion needs measured token or fully priced cost improvement after the full
+proposal/search/evaluation bill. Unpriced trials cannot claim monetary savings.
+`proposeContextPolicyPromotion` returns an inactive candidate: the product owns
+finite evaluation admission, persistence, explicit activation CAS and rollback;
+a typed result is not proof that any live evaluation ran. Existing runs retain
+their admitted revision. Products must keep heldout data out of proposal inputs.

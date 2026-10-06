@@ -364,3 +364,9 @@ export {
 // starting point — split later when a consumer needs one independently).
 export * from '@deep/identity'
 export * from '@deep/memory'
+
+export {
+  ContextPolicySchema, contextPolicyHash, validatePolicyFixtures, evaluateContextPolicyGate,
+  proposeContextPolicyPromotion,
+  type ContextPolicy, type PolicySplit, type PolicyFixture, type PolicyTrial, type PolicyGate, type PolicyPromotion,
+} from './context-policy.js'
