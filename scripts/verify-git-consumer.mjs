@@ -31,7 +31,8 @@ assert.doesNotMatch(readFileSync(resolve(fixture, 'pnpm-lock.yaml'), 'utf8'), /w
 run(execPath, ['--input-type=module', '-e', `
   import assert from 'node:assert/strict';
   import { RememberLearningClient, distilLearning, verifyLearning, LEARNING_DOCUMENT_ROLES,
-    createContextManifest, assembleContextManifest, applyManagedContextEdit } from '@deep/agent';
+    admitContextBlock, assembleContextManifest, createContextManifest,
+    applyManagedContextEdit, inspectManagedContext } from '@deep/agent';
   assert.equal(typeof distilLearning, 'function');
   assert.equal(typeof verifyLearning, 'function');
   assert.equal(typeof createContextManifest, 'function');
@@ -43,4 +44,15 @@ run(execPath, ['--input-type=module', '-e', `
     headers: async () => ({}), fetch: async () => Response.json({ status: 'success', data: { acknowledged: true } }) });
   assert.deepEqual(await client.call('health', {}), { acknowledged: true });
   assert.deepEqual(await client.call('writeHealth', {}), { acknowledged: true });
+  const scope = { principal: 'fixture-person', team: 'fixture-team', work: 'fixture-work' };
+  const task = admitContextBlock({ id: 'task', kind: 'assignment', trust: 'user',
+    retention: 'protected', scope, sources: [], messages: [{ role: 'user', content: 'Keep α-42 🦕 exact.' }] });
+  const manifest = createContextManifest({ revision: 0, strategy: 'agent_managed',
+    policyRevision: 'fixture:1', scope, blocks: [task] });
+  assert.equal(inspectManagedContext(manifest).blocks[0].id, 'task');
+  const next = applyManagedContextEdit({ manifest, edit: { expectedRevision: 0, blocks: [] },
+    invocationSources: [], admittedTexts: [], archivedBlockIds: new Set(), maxNoteBytes: 100, maxBlocks: 2 });
+  assert.equal(next.protectedHash, manifest.protectedHash);
+  assert.equal(assembleContextManifest({ manifest: next, isSourceAllowed: () => true,
+    inputTokens: 100, schemaTokens: 0 }).messages[0].content, task.messages[0].content);
 `])
