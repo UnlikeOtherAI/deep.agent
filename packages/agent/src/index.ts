@@ -5,6 +5,19 @@
 export { z } from 'zod'
 
 export {
+  admitContextBlock, assembleContextManifest, createContextManifest, ContextManifestError,
+  hashContextContent, protectedContextHash, validateContextManifest, validateContextProtocol,
+  type ContextAssemblyInput, type ContextBlock, type ContextBlockKind, type ContextManifest,
+  type ContextRetention, type ContextScope, type ContextSource, type ContextStrategy, type ContextTrust,
+} from './context-manifest.js'
+
+export {
+  applyManagedContextEdit, inspectManagedContext,
+  type ManagedContextEdit, type ManagedContextEditInput, type ManagedContextSelection,
+  type ManagedContextSourceText,
+} from './managed-context.js'
+
+export {
   createAgent,
   childRunInput,
   type Agent,

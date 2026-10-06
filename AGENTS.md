@@ -17,6 +17,7 @@ not a required dependency for every consumer.
 - Implementation blueprint: [docs/implementation.md](docs/implementation.md) — what we **port from Nessie** + **patterns from Hermes** (third-party, MIT).
 - Model fusion: [docs/fusion.md](docs/fusion.md) — panel-of-models + judge for high-stakes single-shot quality (the OpenRouter Fusion concept), and when *not* to use it.
 - Context & caching plan: [docs/context-caching.md](docs/context-caching.md) — three-budget window arithmetic, the cache-stable prompt layout and marker placement, the generic decision helper, the sticky tool-set rules and the prune-then-note compaction engine; what changes for existing consumers.
+- Admitted assignments and managed working views: [docs/context-manifest.md](docs/context-manifest.md) — immutable protected bytes, source lineage, atomic edits and product-owned durability/access.
 
 **External services:** SSO — **Unlike Other Authenticator** (`authentication.unlikeotherai.com`). The planned memory backend is the **remember.ninja API** (`UnlikeOtherAI/remember.ninja`, hosted; **not** the CLI); do not introduce it merely to adopt a standalone helper.
 

@@ -31,12 +31,16 @@ stated in [What changes for existing consumers](#what-changes-for-existing-consu
   network from here.
 - **Defaults keep other consumers unchanged**, except where one number for
   one thing is the point; those are listed at the end.
-- **Packaging is untouched.** `prepare` builds, `prepack` pins internal
-  `workspace:*` deps to the packed commit ([usage.md → Install](usage.md#install));
+- **Packaging is untouched.** `prepare` builds; shipping manifests already pin internal
+  dependencies to immutable pushed revisions ([usage.md → Install](usage.md#install));
   new modules are ordinary `src/*.ts` exported from `index.ts`, so a consumer
   bumps one `<sha>` and gets them.
 - Code ≤ 500 lines per file, tests in `node:test` beside the source, lint at
   zero warnings.
+
+Admitted assignments and optional model-edited working views use the newer
+[context manifest contract](context-manifest.md). Its pure helpers do not replace
+the product's tool-set owner, evidence store, provider adapter or access gates.
 
 ## 1. Window arithmetic: three budgets (`context-window.ts`)
 

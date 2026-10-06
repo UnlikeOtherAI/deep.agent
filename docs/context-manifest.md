@@ -1,0 +1,38 @@
+# Admitted assignments and managed working context
+
+`context-manifest.ts` is a standalone product-neutral contract. It does not replace
+the transcript, store evidence, grant access or start a goal. Products admit redacted
+bytes from immutable source revisions, construct blocks with stable ids and scope,
+and persist the manifest through their existing checkpoint store.
+
+Each block has a content hash, source/version/hash references, trust, retention and
+scope. Platform instructions, capability directory, assignment, amendments, live
+authority and the current request are protected. Source and derived blocks cannot
+contain system messages. Protection prevents mutation and omission; it never
+authorizes source access. Products must recheck every source before each inference,
+including resumed inference. `assembleContextManifest` refuses revoked sources and
+oversize input rather than silently trimming a protected assignment.
+
+`managed-context.ts` accepts an atomic proposed working view with a revision guard.
+The model can select/reorder whole groups, write notes or retain exact source spans.
+It cannot supply roles, hashes, provenance or grants. Notes conservatively inherit
+the product-supplied invocation lineage; exact spans receive the mechanically
+verified admitted source. Notes render as fenced user-tier working data. Fencing is
+structural containment, not a claim of model immunity to prompt injection.
+
+Call batches and their complete results are indivisible blocks. Consumers with
+image/native-block protocols must additionally validate their complete interaction
+groups at admission; this portable message grammar does not advertise native image
+or deferred-tool support. Required unresolved groups cannot be removed. Editable
+groups require a committed evidence reference and a product-verified archive receipt
+before eviction. Reference retrieval remains under the product's source gate.
+
+The helper returns a proposal, not a durability receipt. Products validate provider
+capacity and current permissions, transactionally commit the new revision and its
+source lineage, then acknowledge it. Bulk evidence belongs outside crash-state
+payloads. A failed write must leave the prior revision current and be reported.
+
+Existing consumers keep their default behaviour until they explicitly adopt this
+seam. Standard and Agent-managed strategies share protection, capacity, protocol and
+access invariants. Context strategy neither enables autonomous goal continuation nor
+background learning. Cache and cost claims require final-provider-payload evidence.

@@ -2,6 +2,8 @@
 
 @./AGENTS.md
 
+Admitted assignments and editable working views follow [the context manifest contract](docs/context-manifest.md).
+
 ## What This Is
 
 A reusable collection of bounded agent helpers with **shared-SSO data
