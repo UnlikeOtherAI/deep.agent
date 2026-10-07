@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import { argv, cwd, env, execPath, platform } from 'node:process'
 
 const sha = argv[2]
@@ -16,9 +17,26 @@ writeFileSync(resolve(fixture, 'package.json'), JSON.stringify({
 }, null, 2))
 // This is an independent consumer, not a member of the surrounding worktree.
 writeFileSync(resolve(fixture, 'pnpm-workspace.yaml'), "packages:\n  - '.'\n")
+// Prove the consumer needs no Remember access, even on a developer's machine
+// whose SSH key can read it. Fresh package stores also prevent a warm-cache pass.
+const installEnv = { ...env, NODE_OPTIONS: '--max-old-space-size=2048',
+  npm_config_store_dir: resolve(fixture, '.pnpm-store') }
+let configCount = Number(env.GIT_CONFIG_COUNT ?? '0')
+assert(Number.isSafeInteger(configCount) && configCount >= 0)
+const blockedRemember = pathToFileURL(resolve(fixture, 'unavailable-remember-repository')).href
+for (const url of [
+  'ssh://git@github.com/UnlikeOtherAI/remember.ninja',
+  'git@github.com:UnlikeOtherAI/remember.ninja',
+  'https://github.com/UnlikeOtherAI/remember.ninja',
+  'https://git@github.com/UnlikeOtherAI/remember.ninja',
+]) {
+  installEnv[`GIT_CONFIG_KEY_${configCount}`] = `url.${blockedRemember}.insteadOf`
+  installEnv[`GIT_CONFIG_VALUE_${configCount++}`] = url
+}
+installEnv.GIT_CONFIG_COUNT = String(configCount)
 const run = (command, args) => {
   const result = spawnSync(command, args, { cwd: fixture, stdio: 'inherit',
-    env: { ...env, NODE_OPTIONS: '--max-old-space-size=2048' },
+    env: installEnv,
     windowsHide: true })
   if (result.error) throw result.error
   assert.equal(result.status, 0, `${command} failed`)
@@ -28,6 +46,7 @@ const run = (command, args) => {
 if (platform === 'win32') run(env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', 'pnpm install --child-concurrency=1'])
 else run('pnpm', ['install', '--child-concurrency=1'])
 assert.doesNotMatch(readFileSync(resolve(fixture, 'pnpm-lock.yaml'), 'utf8'), /workspace:/)
+assert.doesNotMatch(readFileSync(resolve(fixture, 'pnpm-lock.yaml'), 'utf8'), /remember[.-]ninja/)
 run(execPath, ['--input-type=module', '-e', `
   import assert from 'node:assert/strict';
   import { distilLearning, verifyLearning, LEARNING_DOCUMENT_ROLES,
