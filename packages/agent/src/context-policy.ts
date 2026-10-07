@@ -155,7 +155,9 @@ export const evaluateContextPolicyGate = (input: {
   if (input.measurementMode === 'unpriced' && pricedTrials > 0) reasons.push('Priced route cannot use an unpriced token gate')
   // A priced token gain never excuses a higher actual customer bill. Likewise,
   // a cost gain cannot excuse additional token consumption outside the allowance.
-  if (candidateTokens > baselineTokens) reasons.push('Token consumption regressed after learning costs')
+  if (input.measurementMode === 'unpriced' && candidateTokens > baselineTokens) {
+    reasons.push('Token consumption regressed after learning costs')
+  }
   if (pricedTrials > 0 && candidateCost > baselineCost) reasons.push('Actual bill regressed after learning costs')
   const gate: PolicyGate = Object.freeze({ accepted: reasons.length === 0,
     reasons: Object.freeze([...new Set(reasons)]) })

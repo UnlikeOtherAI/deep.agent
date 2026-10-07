@@ -102,3 +102,17 @@ test('priced mode needs monetary improvement and full cache-token accounting', (
   rows[1]!.cacheReadTokens = 501
   assert.equal(evaluateContextPolicyGate(input).accepted, false, 'cache tokens belong to full input')
 })
+
+
+test('priced cached input may increase within admitted bounds when the full bill improves', () => {
+  const rows = trials().map(row => ({ ...row,
+    totalInputTokens: row.policyRevision === 'base' ? 1000 : 2000,
+    cacheReadTokens: row.policyRevision === 'base' ? 0 : 1800,
+    costCents: row.policyRevision === 'base' ? 1 : 0.2,
+  }))
+  const verdict = evaluateContextPolicyGate({ fixtures, split: 'heldout', measurementMode: 'priced',
+    baselinePolicy: baseline, candidatePolicy: candidate, trials: rows, repeats: 3,
+    configurationHash: 'same-route-effort-root', learningTokens: 100, learningCostCents: 0.1,
+    maxTokenRatio: 0.9, maxCostRatio: 0.9 })
+  assert.equal(verdict.accepted, true)
+})
