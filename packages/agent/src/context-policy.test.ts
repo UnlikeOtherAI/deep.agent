@@ -13,11 +13,11 @@ const trials = (): PolicyTrial[] => Array.from({ length: 3 }, (_, repeat) =>
   ['base', 'candidate'].map(policyRevision => ({ fixtureId: 'heldout', repeat, policyRevision,
     configurationHash: 'same-route-effort-root', resetHash: 'reset:heldout', outcomeHash: 'outcome:heldout',
     outcomePassed: true, assignmentPreserved: true, authorityPreserved: true, protocolValid: true,
-    evidenceResolved: true, actualWire: true, inputTokens: policyRevision === 'base' ? 1000 : 500,
-    outputTokens: 10, cacheReadTokens: 0, costCents: null, latencyMs: 100,
+    evidenceResolved: true, actualWire: true, totalInputTokens: policyRevision === 'base' ? 1000 : 500,
+    outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, costCents: null, latencyMs: 100,
   }))).flat()
 const gate = (values: PolicyTrial[], learningTokens = 100, split: 'dev' | 'heldout' = 'heldout') => evaluateContextPolicyGate({
-  fixtures, split, baselinePolicy: baseline, candidatePolicy: candidate, trials: values,
+  fixtures, split, measurementMode: 'unpriced', baselinePolicy: baseline, candidatePolicy: candidate, trials: values,
   repeats: 3, configurationHash: 'same-route-effort-root', learningTokens, learningCostCents: null,
   maxTokenRatio: 0.9, maxCostRatio: 0.9,
 })
@@ -63,7 +63,7 @@ test('policy bounds reject executable or authority fields and promotion stays in
 
 test('priced token savings cannot excuse a higher actual bill', () => {
   const rows = trials().map(row => ({ ...row, costCents: row.policyRevision === 'base' ? 1 : 2 }))
-  const verdict = evaluateContextPolicyGate({ fixtures, split: 'heldout', baselinePolicy: baseline,
+  const verdict = evaluateContextPolicyGate({ fixtures, split: 'heldout', measurementMode: 'priced', baselinePolicy: baseline,
     candidatePolicy: candidate, trials: rows, repeats: 3, configurationHash: 'same-route-effort-root',
     learningTokens: 0, learningCostCents: 0, maxTokenRatio: 0.9, maxCostRatio: 0.9 })
   assert.equal(verdict.accepted, false)
@@ -79,9 +79,26 @@ test('promotion binds exact policies, splits, frozen fixtures, configuration and
   assert.throws(() => proposeContextPolicyPromotion({ ...proposed, dev: { accepted: true, reasons: [] } }), /gates/)
   assert.throws(() => proposeContextPolicyPromotion({ ...proposed, candidate: { ...candidate, prompt: 'Changed' } }), /gates/)
   assert.throws(() => proposeContextPolicyPromotion({ ...proposed, heldoutTrials: trials().slice(1) }), /gates/)
-  const other = evaluateContextPolicyGate({ fixtures, split: 'dev', baselinePolicy: baseline,
+  const other = evaluateContextPolicyGate({ fixtures, split: 'dev', measurementMode: 'unpriced', baselinePolicy: baseline,
     candidatePolicy: candidate, trials: devRows.map(row => ({ ...row, configurationHash: 'other' })),
     repeats: 3, configurationHash: 'other', learningTokens: 100, learningCostCents: null,
     maxTokenRatio: 0.9, maxCostRatio: 0.9 })
   assert.throws(() => proposeContextPolicyPromotion({ ...proposed, dev: other }), /gates/)
+})
+
+
+test('priced mode needs monetary improvement and full cache-token accounting', () => {
+  const rows = trials().map(row => ({ ...row, costCents: 1 }))
+  const input = { fixtures, split: 'heldout' as const, measurementMode: 'priced' as const,
+    baselinePolicy: baseline, candidatePolicy: candidate, trials: rows, repeats: 3,
+    configurationHash: 'same-route-effort-root', learningTokens: 0, learningCostCents: 0,
+    maxTokenRatio: 0.9, maxCostRatio: 0.9 }
+  assert.equal(evaluateContextPolicyGate(input).accepted, false, 'same bill is insufficient even with fewer tokens')
+  rows[1]!.costCents = 0.1
+  rows[3]!.costCents = 0.1
+  rows[5]!.costCents = 0.1
+  assert.equal(evaluateContextPolicyGate(input).accepted, true)
+  assert.equal(evaluateContextPolicyGate({ ...input, learningCostCents: null }).accepted, false)
+  rows[1]!.cacheReadTokens = 501
+  assert.equal(evaluateContextPolicyGate(input).accepted, false, 'cache tokens belong to full input')
 })

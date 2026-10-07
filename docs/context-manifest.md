@@ -45,10 +45,13 @@ view sizes. It accepts no executable payload, tools, permissions or role fields.
 three or more fresh paired trials per case with identical route/effort/root
 configuration and independently observed outcome, assignment, authority,
 protocol and evidence receipts. Every trial must carry actual wire usage.
-Promotion needs measured token or fully priced cost improvement after the full
-proposal/search/evaluation bill, with no token or actual-bill regression. Priced
-trials require a fully priced learning bill; unpriced trials cannot claim
-monetary savings. Promotion binds both policy contents, distinct dev and heldout
+Priced mode requires measured monetary improvement after the full
+proposal/search/evaluation bill, with no token or actual-bill regression. Token
+savings alone never pass a priced gate. Unpriced mode requires measured token
+improvement and cannot accept priced trial rows or claim monetary savings.
+`totalInputTokens` counts uncached, cache-read and cache-write input once; the
+product adapter must normalize provider accounting before constructing a trial.
+Promotion binds both policy contents, distinct dev and heldout
 splits, frozen fixture set, configuration and exact trial receipts. Gate handles
 are process-local and immutable: after restart, recompute them from retained raw
 receipts before proposing activation.

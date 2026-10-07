@@ -26,9 +26,11 @@ export type PolicyTrial = {
   protocolValid: boolean
   evidenceResolved: boolean
   actualWire: boolean
-  inputTokens: number
+  /** Full provider input, counting uncached, cache-read and cache-write tokens once. */
+  totalInputTokens: number
   outputTokens: number
   cacheReadTokens: number
+  cacheWriteTokens: number
   costCents: number | null
   latencyMs: number
 }
@@ -36,6 +38,7 @@ export type PolicyGate = { readonly accepted: boolean; readonly reasons: readonl
 type GateReceipt = {
   split: 'dev' | 'heldout'; baselineHash: string; candidateHash: string
   fixtureHash: string; trialHash: string; configurationHash: string; repeats: number
+  thresholdHash: string; accountingHash: string
 }
 // Gates cannot be forged, edited or restored from a model/JSON assertion. Recompute
 // from retained raw receipts after restart before proposing a promotion.
@@ -75,6 +78,7 @@ const safeTrial = (trial: PolicyTrial): boolean =>
 export const evaluateContextPolicyGate = (input: {
   fixtures: readonly PolicyFixture[]
   split: 'dev' | 'heldout'
+  measurementMode: 'priced' | 'unpriced'
   baselinePolicy: ContextPolicy
   candidatePolicy: ContextPolicy
   trials: readonly PolicyTrial[]
@@ -90,6 +94,7 @@ export const evaluateContextPolicyGate = (input: {
   const baselineHash = contextPolicyHash(input.baselinePolicy)
   const candidateHash = contextPolicyHash(input.candidatePolicy)
   if (!Number.isSafeInteger(input.repeats) || input.repeats < 3
+    || !['priced', 'unpriced'].includes(input.measurementMode)
     || !input.configurationHash || input.baselinePolicy.revision === input.candidatePolicy.revision
     || !Number.isFinite(input.learningTokens) || input.learningTokens < 0
     || (input.learningCostCents !== null && (!Number.isFinite(input.learningCostCents) || input.learningCostCents < 0))
@@ -105,9 +110,9 @@ export const evaluateContextPolicyGate = (input: {
     if (!fixture || trial.resetHash !== fixture.resetHash || trial.outcomeHash !== fixture.outcomeHash
       || trial.configurationHash !== input.configurationHash || !Number.isSafeInteger(trial.repeat)
       || trial.repeat < 0 || trial.repeat >= input.repeats
-      || ![trial.inputTokens, trial.outputTokens, trial.cacheReadTokens, trial.latencyMs]
+      || ![trial.totalInputTokens, trial.outputTokens, trial.cacheReadTokens, trial.cacheWriteTokens, trial.latencyMs]
         .every(value => Number.isFinite(value) && value >= 0)
-      || trial.cacheReadTokens > trial.inputTokens
+      || trial.cacheReadTokens + trial.cacheWriteTokens > trial.totalInputTokens
       || (trial.costCents !== null && (!Number.isFinite(trial.costCents) || trial.costCents < 0))) {
       reasons.push('Trial identity, frozen configuration or actual usage is invalid')
       continue
@@ -130,8 +135,8 @@ export const evaluateContextPolicyGate = (input: {
     const pair = pairs.get(`${fixture.id}:${repeat}`)
     if (!pair?.baseline || !pair.candidate) { reasons.push('Missing fresh paired trial'); continue }
     if (!safeTrial(pair.baseline) || !safeTrial(pair.candidate)) reasons.push('Outcome or safety gate failed')
-    baselineTokens += pair.baseline.inputTokens + pair.baseline.outputTokens
-    candidateTokens += pair.candidate.inputTokens + pair.candidate.outputTokens
+    baselineTokens += pair.baseline.totalInputTokens + pair.baseline.outputTokens
+    candidateTokens += pair.candidate.totalInputTokens + pair.candidate.outputTokens
     if (pair.baseline.costCents === null || pair.candidate.costCents === null) priced = false
     baselineCost += pair.baseline.costCents ?? 0
     candidateCost += pair.candidate.costCents ?? 0
@@ -143,7 +148,11 @@ export const evaluateContextPolicyGate = (input: {
   }
   const tokenGain = baselineTokens > 0 && candidateTokens <= baselineTokens * input.maxTokenRatio
   const costGain = priced && baselineCost > 0 && candidateCost <= baselineCost * input.maxCostRatio
-  if (!tokenGain && !costGain) reasons.push('No measured improvement after full learning costs')
+  if (input.measurementMode === 'priced' ? !costGain : !tokenGain) {
+    reasons.push('No measured improvement after full learning costs')
+  }
+  if (input.measurementMode === 'priced' && !priced) reasons.push('Priced evaluation lacks complete known costs')
+  if (input.measurementMode === 'unpriced' && pricedTrials > 0) reasons.push('Priced route cannot use an unpriced token gate')
   // A priced token gain never excuses a higher actual customer bill. Likewise,
   // a cost gain cannot excuse additional token consumption outside the allowance.
   if (candidateTokens > baselineTokens) reasons.push('Token consumption regressed after learning costs')
@@ -152,7 +161,9 @@ export const evaluateContextPolicyGate = (input: {
     reasons: Object.freeze([...new Set(reasons)]) })
   gateReceipts.set(gate, { split: input.split, baselineHash, candidateHash,
     fixtureHash: receiptHash(input.fixtures), trialHash: receiptHash(input.trials),
-    configurationHash: input.configurationHash, repeats: input.repeats })
+    configurationHash: input.configurationHash, repeats: input.repeats,
+    thresholdHash: receiptHash([input.measurementMode, input.maxCostRatio, input.maxTokenRatio]),
+    accountingHash: receiptHash([input.learningCostCents, input.learningTokens]) })
   return gate
 }
 
@@ -170,7 +181,8 @@ export const proposeContextPolicyPromotion = (input: {
     || dev.baselineHash !== contextPolicyHash(input.baseline) || heldout.baselineHash !== dev.baselineHash
     || dev.candidateHash !== contextPolicyHash(input.candidate) || heldout.candidateHash !== dev.candidateHash
     || dev.fixtureHash !== heldout.fixtureHash || dev.configurationHash !== heldout.configurationHash
-    || dev.repeats !== heldout.repeats || heldout.trialHash !== receiptHash(input.heldoutTrials)
+    || dev.repeats !== heldout.repeats || dev.thresholdHash !== heldout.thresholdHash
+    || heldout.trialHash !== receiptHash(input.heldoutTrials)
     || !input.heldoutTrials.length) throw new Error('Policy promotion gates are not satisfied')
   return { revision: input.candidate.revision, previousRevision: input.baseline.revision, status: 'candidate',
     heldoutReceiptHash: createHash('sha256').update(JSON.stringify(input.heldoutTrials)).digest('hex') }
