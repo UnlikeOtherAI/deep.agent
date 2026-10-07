@@ -64,6 +64,10 @@ export type CompactionSlice = {
 }
 
 export type CompactionSliceOptions = {
+  /** Product protocol extensions must remain in their canonical atomic groups. */
+  group?: (messages: ProviderMessage[]) => ProviderMessage[][]
+  /** Price product-owned input such as referenced screenshots before selecting a tail. */
+  estimate?: (messages: ProviderMessage[]) => number
   /** Messages kept verbatim, in place, whatever the budget; their group is kept whole. */
   pin?: (message: ProviderMessage) => boolean
   /** A person's turns: kept in the prefix as excerpts beside the note instead of being folded away. */
@@ -74,8 +78,6 @@ export type CompactionSliceOptions = {
 /** True for the fenced note a previous compaction left, so it is folded forward, never judged. */
 export const isCompactionNote = (message: ProviderMessage): boolean =>
   message.role === 'user' && message.content.startsWith(NOTE_INTRO)
-
-const groupTokens = (group: ProviderMessage[]): number => estimateMessagesTokens(group)
 
 const excerptMessage = (message: ProviderMessage, chars: number): ProviderMessage =>
   message.content === null ? message : { ...message, content: excerpt(message.content, chars) }
@@ -105,9 +107,11 @@ export const selectCompactionSlice = (
   opts: CompactionSliceOptions = {},
 ): CompactionSlice | null => {
   const excerptChars = opts.excerptChars ?? COMPACTION_EXCERPT_CHARS
+  const estimate = opts.estimate ?? estimateMessagesTokens
+  const groupTokens = (group: ProviderMessage[]): number => estimate(group)
   let previousNote: string | null = null
   const placed: PlacedGroup[] = []
-  for (const group of groupMessages(messages)) {
+  for (const group of (opts.group ?? groupMessages)(messages)) {
     const head = group[0]!
     if (head.role === 'user' && isCompactionNote(head)) {
       previousNote = extractNote(head.content)
@@ -131,7 +135,7 @@ export const selectCompactionSlice = (
   let excerptTokens = 0
   for (const { group, kind } of placed) {
     excerptsBefore.push(excerptTokens)
-    if (kind === 'person') excerptTokens += estimateMessagesTokens(group.map((m) => excerptMessage(m, excerptChars)))
+    if (kind === 'person') excerptTokens += estimate(group.map((m) => excerptMessage(m, excerptChars)))
   }
 
   let cut = placed.length

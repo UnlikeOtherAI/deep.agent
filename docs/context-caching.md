@@ -397,3 +397,8 @@ the new modules like any other.
 
 Everything else is additive: new modules, new optional parameters, the
 existing signatures and `assemble` unchanged.
+
+Products with protocol extensions pass their canonical atomic grouping and
+input estimator through `CompactionSliceOptions.group` and `.estimate`. This
+keeps referenced images attached to their call/result batch during shared
+compaction; dropping orphaned extension turns afterwards is not an adapter.
