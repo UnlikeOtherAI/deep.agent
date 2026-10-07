@@ -124,7 +124,8 @@ test('product grouping and estimation keep referenced image turns with their too
     { role: 'assistant', content: 'recent answer' },
   ]
   let estimatedImage = false
-  const result = await runContextCompaction({ messages, targetTokens: 1300, generateNote: async () => 'working state',
+  const result = await runContextCompaction({ messages, targetTokens: 1300,
+    generateNote: () => Promise.resolve('working state'),
     group: input => [input.slice(0, 1), input.slice(1, 4), input.slice(4)],
     estimate: input => {
       if (input.some(message => message.content === 'referenced screenshot')) estimatedImage = true
