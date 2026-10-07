@@ -5,6 +5,7 @@ import {
   COMPACTION_NOTE_FENCE_TAG,
   collectSourceUrls,
   compactContext,
+  runContextCompaction,
   selectCompactionSlice,
 } from './context-compaction.js'
 import type { ProviderMessage } from './model.js'
@@ -111,4 +112,29 @@ test('source extraction preserves delimiter-bounded Markdown and JSON URL values
     titledBalanced,
     `${raw}.`,
   ])
+})
+
+
+test('product grouping and estimation keep referenced image turns with their tool batch', async () => {
+  const messages: ProviderMessage[] = [
+    { role: 'user', content: 'older work'.repeat(1000) },
+    { role: 'assistant', content: null, toolCalls: [{ toolCallId: 'capture', toolName: 'capture', arguments: {} }] },
+    { role: 'tool', toolCallId: 'capture', content: 'captured' },
+    { role: 'user', content: 'referenced screenshot' },
+    { role: 'assistant', content: 'recent answer' },
+  ]
+  let estimatedImage = false
+  const result = await runContextCompaction({ messages, targetTokens: 1300,
+    generateNote: () => Promise.resolve('working state'),
+    group: input => [input.slice(0, 1), input.slice(1, 4), input.slice(4)],
+    estimate: input => {
+      if (input.some(message => message.content === 'referenced screenshot')) estimatedImage = true
+      return input.some(message => message.content === 'referenced screenshot') ? 2300 : input.length * 100
+    },
+  })
+  assert.equal(estimatedImage, true)
+  assert.ok(result)
+  assert.equal(result.some(message => message.role === 'tool'), false)
+  assert.equal(result.some(message => message.content === 'referenced screenshot'), false)
+  assert.equal(result.at(-1)?.content, 'recent answer')
 })

@@ -24,7 +24,6 @@
     "test": "node --test --import tsx \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "zod": "3.25.76",
-    "@remember-ninja/learning": "git+ssh://git@github.com/UnlikeOtherAI/remember.ninja.git#af6486ab61f8d9671f83e093cdf07305c7ac50cf&path:packages/learning"
+    "zod": "3.25.76"
   }
 }

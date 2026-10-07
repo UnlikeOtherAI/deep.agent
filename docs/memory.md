@@ -1,9 +1,9 @@
 # Memory integration
 
-Remember.ninja owns canonical learned Markdown, revision state, source lineage and erasure. `@deep/memory` re-exports `RememberLearningClient` and its input/output types directly from the pinned `@remember-ninja/learning` package. There are no parallel wire DTOs, static bearer credentials, or guessed memory endpoints.
+Remember.ninja owns canonical learned Markdown, revision state, source lineage and erasure. Products using that service install and import its canonical `@remember-ninja/learning` SDK directly. `@deep/memory` supplies the runner's memory types, classification rules and local development store; it has no service SDK dependency. There are no parallel wire DTOs, static bearer credentials, or guessed memory endpoints.
 
 ```ts
-import { RememberLearningClient } from '@deep/memory'
+import { RememberLearningClient } from '@remember-ninja/learning'
 const client = new RememberLearningClient({
   baseUrl: 'https://api.remember.ninja',
   headers: async ({ endpoint, operation, body }) => brokerHeaders({ endpoint, operation, body }),
@@ -17,4 +17,13 @@ The canonical client is separate from the runner's local `MemoryStore` interface
 
 Saved instructions, independently supported evidence, and activation are separate. Complete materialisation, use outcomes, source invalidation, suppression and erasure are Remember operations. A client call or helper verifier result is not live deployment proof, an access grant, or a successful execution trial.
 
-Git consumers use the canonical package with its pinned pnpm version and direct Node compiler preparation, including nested `@deep/memory` dependencies. Dependency upgrades must update both the memory manifest and the agent's exact memory revision.
+Migration: the earlier `RememberLearningClient`, `RememberLearningError`,
+`LearningEndpoint`, `LearningInput` and `LearningOutput` re-exports from
+`@deep/memory` and `@deep/agent` are removed. Service consumers change those
+imports to `@remember-ninja/learning` and pin that dependency explicitly, with
+read access scoped to the Remember repository. Context-only and local-store
+consumers require access only to deep.agent. The client implementation and its
+service-contract tests remain owned by Remember; this package does not wrap or
+duplicate them. Pure `distilLearning`/`verifyLearning` helpers remain available
+without the service. Git consumers keep immutable, pushed package revisions;
+upgrading memory also updates the agent's exact memory dependency revision.
