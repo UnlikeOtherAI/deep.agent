@@ -30,7 +30,7 @@ else run('pnpm', ['install', '--child-concurrency=1'])
 assert.doesNotMatch(readFileSync(resolve(fixture, 'pnpm-lock.yaml'), 'utf8'), /workspace:/)
 run(execPath, ['--input-type=module', '-e', `
   import assert from 'node:assert/strict';
-  import { RememberLearningClient, distilLearning, verifyLearning, LEARNING_DOCUMENT_ROLES,
+  import { distilLearning, verifyLearning, LEARNING_DOCUMENT_ROLES,
     admitContextBlock, assembleContextManifest, createContextManifest,
     applyManagedContextEdit, inspectManagedContext } from '@deep/agent';
   assert.equal(typeof distilLearning, 'function');
@@ -40,10 +40,6 @@ run(execPath, ['--input-type=module', '-e', `
   assert.equal(typeof applyManagedContextEdit, 'function');
   assert(LEARNING_DOCUMENT_ROLES.includes('preference'));
   assert(LEARNING_DOCUMENT_ROLES.includes('constraint'));
-  const client = new RememberLearningClient({ baseUrl: 'https://api.remember.ninja',
-    headers: async () => ({}), fetch: async () => Response.json({ status: 'success', data: { acknowledged: true } }) });
-  assert.deepEqual(await client.call('health', {}), { acknowledged: true });
-  assert.deepEqual(await client.call('writeHealth', {}), { acknowledged: true });
   const scope = { principal: 'fixture-person', team: 'fixture-team', work: 'fixture-work' };
   const task = admitContextBlock({ id: 'task', kind: 'assignment', trust: 'user',
     retention: 'protected', scope, sources: [], messages: [{ role: 'user', content: 'Keep α-42 🦕 exact.' }] });

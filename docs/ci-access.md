@@ -118,11 +118,14 @@ and nothing here can change its build until it chooses to move. That is the poin
 
 - Bump the SHA in a **deliberate PR**, never automatically. The diff between two
   commits of an agent core is a behaviour change, not a version bump.
-- Bump `@deep/agent`, `@deep/memory` and `@deep/identity` **together, to the same
-  commit, in the identical URL form**. Mixed forms (`github:` shorthand for one,
-  `git+ssh://` for another) resolve to a *second copy* of the package — and two
-  copies of `@deep/memory` means two `InMemoryStore` classes, the same class-identity
-  trap as two zod installs. See [usage.md](usage.md#install).
+- The agent manifest pins memory and identity to already pushed immutable
+  revisions. When a product also imports one directly, use the **same revision
+  and URL form as the agent manifest** to avoid duplicate module identities.
+  Internal packages need not share the agent's SHA; their manifests must resolve
+  before preparation. See [usage.md](usage.md#install).
+- Standalone helpers do not install the Remember service SDK. A product that
+  explicitly imports `@remember-ninja/learning` must provision separate scoped
+  access for that dependency; never broaden `DEEP_AGENT_READ_TOKEN` implicitly.
 - Record which consumer is on which SHA. When a defect is found here, that list is
   what tells you who is exposed.
 

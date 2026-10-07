@@ -288,7 +288,9 @@ source disclosure, queue and persistence. Remember remains the canonical learned
 Markdown service. This describes integration-workstream code, not deployed service
 readiness or verified arbitrary-browser competence.
 
-`RememberLearningClient` is separate from the runner's `MemoryStore`. Products
+`RememberLearningClient`, imported directly from `@remember-ninja/learning`, is
+separate from the runner's `MemoryStore`. The service SDK is an explicit product
+dependency; deep.agent no longer re-exports it (see [migration](memory.md)). Products
 supply fresh request-bound UOA delegation and signed source-context headers;
 there is no static bearer adapter or guessed `/v1/memories` route. Products also
 own live authority and independent outcome checks. Nessie does not adopt

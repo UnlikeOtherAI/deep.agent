@@ -23,6 +23,10 @@ Kept honest deliberately — an aspirational adoption list makes other teams ass
 
 The GitHub dependency needs nothing else: pnpm clones the repo and `prepare` builds the package. The committed shipping manifests pin `@deep/memory` and `@deep/identity` to pushed immutable revisions, so they install alongside it without rewriting manifests during packaging (and `@deep/agent` re-exports both). Requires read access to this private repo and Node ≥ 22. → [docs/usage.md](docs/usage.md#install)
 
+Remember service consumers install `@remember-ninja/learning` explicitly. Its
+client is no longer re-exported here, so context and local-memory consumers need
+no access to the Remember repository. → [migration](docs/memory.md)
+
 **Giving a consumer's CI that read access** — a fine-grained token or a deploy key, held as a repository secret and never written into a workflow file or any tracked file → [docs/ci-access.md](docs/ci-access.md)
 
 > **Why it exists.** The self-improving agent + private memory + the public-vs-private data wall are the *same* hard things in every product; only the **domain** (tools, data, surfaces) differs. Build the agent **once**, import it everywhere; each product adds only its domain. *(History: the core was lifted from Nessie, then briefly folded into DeepSignal, then re-extracted the moment a second consumer appeared. That was always the rule.)*

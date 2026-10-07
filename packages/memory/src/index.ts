@@ -37,12 +37,5 @@ export {
 
 export { InMemoryStore } from './in-memory-store.js'
 
-// Canonical service contract; request-bound authority is supplied by the product.
-// This is deliberately not an adapter to the local MemoryStore interface.
-export {
-  RememberLearningClient,
-  RememberLearningError,
-  type LearningEndpoint,
-  type LearningInput,
-  type LearningOutput,
-} from '@remember-ninja/learning'
+// Products that use Remember import its canonical @remember-ninja/learning
+// client directly. A pure memory/context consumer must not fetch a service SDK.

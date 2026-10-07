@@ -39,4 +39,4 @@ pnpm · TypeScript (strict) · Node ≥22 · ESM · `@modelcontextprotocol/sdk` 
 
 ## Current learning boundary
 
-Remember is the canonical learned-document authority. deep.agent supplies storage-free proposal and independent support verification, plus the canonical typed Remember client. Human instruction support and execution verification remain separate; products own source authorization, historical identity, approvals, trial execution and rollout.
+Remember is the canonical learned-document authority. deep.agent supplies storage-free proposal and independent support verification. Products using Remember import its canonical typed SDK directly, so standalone helpers do not require that service or repository access. Human instruction support and execution verification remain separate; products own source authorization, historical identity, approvals, trial execution and rollout.
