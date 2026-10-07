@@ -9,7 +9,7 @@ import { argv, cwd, env, execPath, platform } from 'node:process'
 const sha = argv[2]
 assert.match(sha ?? '', /^[a-f0-9]{40}$/, 'Pass an already pushed exact commit')
 mkdirSync(resolve(cwd(), '.artifacts'), { recursive: true })
-const fixture = mkdtempSync(resolve(cwd(), '.artifacts', `git-consumer-${sha}-`))
+const fixture = mkdtempSync(resolve(cwd(), '.artifacts', `git-consumer-${sha.slice(0, 8)}-`))
 const { packageManager } = JSON.parse(readFileSync(resolve(cwd(), 'package.json'), 'utf8'))
 writeFileSync(resolve(fixture, 'package.json'), JSON.stringify({
   name: 'deep-agent-external-consumer', private: true, type: 'module', packageManager,
@@ -19,8 +19,10 @@ writeFileSync(resolve(fixture, 'package.json'), JSON.stringify({
 writeFileSync(resolve(fixture, 'pnpm-workspace.yaml'), "packages:\n  - '.'\n")
 // Prove the consumer needs no Remember access, even on a developer's machine
 // whose SSH key can read it. Fresh package stores also prevent a warm-cache pass.
+// Keep the store beside the fixture: nesting it inside the commit-named fixture
+// pushes Git-prepare lifecycle working directories past Windows' path limit.
 const installEnv = { ...env, NODE_OPTIONS: '--max-old-space-size=2048',
-  npm_config_store_dir: resolve(fixture, '.pnpm-store') }
+  npm_config_store_dir: mkdtempSync(resolve(cwd(), '.artifacts', 'store-')) }
 let configCount = Number(env.GIT_CONFIG_COUNT ?? '0')
 assert(Number.isSafeInteger(configCount) && configCount >= 0)
 const blockedRemember = pathToFileURL(resolve(fixture, 'unavailable-remember-repository')).href
