@@ -42,7 +42,8 @@ export const learningEpisodeSchema = z.object({
   snapshot: id,
   prompt: z.string().min(1),
   delivery: z.string().optional(),
-  visible_reference_transcript: z.array(transcriptStepSchema),
+  /** Absent for a live-only episode, such as a deletion request. */
+  visible_reference_transcript: z.array(transcriptStepSchema).default([]),
   feedback: z.record(z.unknown()),
   /** A lifecycle operation the adapter must perform for real; its response is never replayed. */
   required_live_operation: z.object({ tool: id, arguments: z.record(z.unknown()), response: z.string() }).strict().optional(),
