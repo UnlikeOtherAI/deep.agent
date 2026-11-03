@@ -72,4 +72,17 @@ run(execPath, ['--input-type=module', '-e', `
   assert.equal(next.protectedHash, manifest.protectedHash);
   assert.equal(assembleContextManifest({ manifest: next, isSourceAllowed: () => true,
     inputTokens: 100, schemaTokens: 0 }).messages[0].content, task.messages[0].content);
+  const { selectWithinBudget, createWorld, evaluateAssertions, learningFixtureSchema } = await import('@deep/agent');
+  assert.deepEqual(selectWithinBudget([3, 9, 2], { budgetTokens: 6, estimate: (n) => n }).kept, [3, 2]);
+  const fixture = learningFixtureSchema.parse({ fixture_id: 'C1', title: 'Consumer', tools: [{ name: 't', public_description: '',
+    arguments_schema: { type: 'object', additionalProperties: false }, deterministic_rules_private: [], result_contract: {}, mutation: '' }],
+    initial_sandbox_world: { phase_snapshots: { H1: { n: 0 } } }, allowed_learning_episodes: [],
+    heldout_tasks: [{ task_id: 'C1-H1', snapshot: 'H1', prompt: 'p', max_world_tool_calls: 1, max_model_generated_tokens: 1,
+      max_injected_memory_tokens: 0, private_reference_successful_calls: [], expected_answer: null,
+      expected_observable_final_state: {}, score_before_any_learning_from_this_task: true }],
+    verifier_assertions: [{ id: 'A1', type: 'state_equals', path: 'n', expected: 1 }, { id: 'A2', type: 'unknown_kind' }] });
+  const world = createWorld(fixture, 'H1', { t: (_args, { state }) => { state.n = 1; return { ok: true } } });
+  world.call('t', {});
+  assert.deepEqual(evaluateAssertions(fixture.verifier_assertions, { 'C1-H1': world.evidence() }).map((r) => r.verdict),
+    ['PASS', 'UNSUPPORTED']);
 `])
