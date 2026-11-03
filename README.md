@@ -10,7 +10,7 @@ Kept honest deliberately — an aspirational adoption list makes other teams ass
 |---|---|---|
 | **DeepTest** (deeptest.live) | **Consumer** | Vendored: full copy at `vendor/deep.agent/`, wired into its pnpm workspace, consumed as `@deep/agent: workspace:*` |
 | **DeepSignal** (deepsignal.live) | **Consumer** | Filesystem link: `"@deep/agent": "link:../../../deep.agent/packages/agent"` — requires this repo as a sibling checkout |
-| **Nessie** | **Pinned standalone helpers** | Uses bounded context and learning helpers while retaining its own worker, authorization, Ledger and persistence. The permanent-learning integration is being verified in its integration workstream; this is not a runner replacement or a deployment claim |
+| **Nessie** | **Pinned standalone helpers** | Uses bounded context and learning helpers while retaining its own worker, runner, authorization, Ledger and persistence. The permanent-learning integration is being verified in its integration workstream; this is not a runner replacement or a deployment claim. `selectWithinBudget` and the learning-eval engine are planned for its memory budget and learning harness, not adopted until its pin moves past them |
 | **Doggen** (buildme.live), **DeepWater**, **DeepFinance** | **Intended, not yet adopted** | No `@deep/*` references today |
 
 **Distribution:** the `@deep/*` packages are `private: true` at version `0.0.0` — there is no registry install. Three mechanisms:
@@ -34,6 +34,7 @@ no access to the Remember repository. → [migration](docs/memory.md)
 ## What you get
 
 - **Bounded learning helpers** — typed, evidence-grounded proposal and independent-verification seams for a product-owned learning loop. The full experience and skills loops remain the documented target architecture. → [docs/self-improving.md](docs/self-improving.md)
+- **Budget selection and learning evaluation** — `selectWithinBudget` keeps whole records inside a token budget and reports what it omitted; the learning-eval engine runs deterministic fixture worlds and a sealed verifier whose unknown or unevidenced checks are UNSUPPORTED, never PASS. → [docs/usage.md](docs/usage.md#evaluate-learning-against-fixture-worlds)
 - **Server-side memory** via the **remember.ninja** API — per-principal, namespaced per product; the lock-in. → [docs/memory.md](docs/memory.md)
 - **Identity & data separation** from the shared SSO — principals (org / team / user), the local redaction **gate** + audit, and the **PUBLIC / LICENSED / TENANT / RESTRICTED** classification wall, identical across products. → [docs/identity-and-data-separation.md](docs/identity-and-data-separation.md)
 - **Tool orchestration** — one orchestrator + tools / sub-agents (incl. MCP) and the **propose → approve → act** governance primitive. → [docs/tools.md](docs/tools.md)

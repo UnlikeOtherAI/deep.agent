@@ -11,7 +11,8 @@ and automatic application are not yet shipped by this package.
 The full experience and skills loops below are the target architecture, not a
 claim that this package persists or automatically applies them today. The
 shipped `@deep/agent` learning seam is deliberately small: `distilLearning`,
-`verifyLearning` and `selectLearningContext` accept caller-authorized evidence
+`verifyLearning` and `selectLearningContext` (built on the generic
+`selectWithinBudget`) accept caller-authorized evidence
 and documents, use a metered injected inference callback, and return a typed
 proposal or verification. They do not read or write a store, schedule work,
 resolve entitlement, compute disclosure, grant a capability, or apply a
@@ -65,6 +66,49 @@ The loop needs a scorecard, or "self-improving" optimises the wrong thing. For a
 
 **Corrections are the promotion signal.** A *repeated* correction of the same kind on the same output class is the concrete trigger that proposes a new skill (Loop 2) — surfaced for approval, never auto-applied.
 
+## Evaluation engine
+
+`@deep/agent` ships the deterministic part of a learning evaluation
+(`packages/agent/src/learning-eval/`), adapted from the agent-learning research
+pack's worked fixtures (suite 0.1.0-design). It is what lets "better" be
+measured rather than asserted:
+
+- **Fixtures** (`learningFixtureSchema`): phase snapshots, tools with public
+  JSON-schema arguments and private rules, learning episodes with visible
+  reference transcripts and feedback, held-out tasks with call and token budgets,
+  forbidden effects and verifier assertions. A fixture is evaluator-private;
+  only a prompt, public tool schemas and actual tool responses may reach an
+  agent. The argument-schema subset is closed: an unsupported keyword fails at
+  parse time instead of being skipped.
+- **World** (`createWorld`): one snapshot, the fixture's tools and the
+  product's transition rules. It owns the shared error branches
+  (`UNKNOWN_TOOL`, `SCHEMA_ERROR`, `NOT_FOUND` with no state change), audit
+  counters that count denied attempts, the immutable attempted-call log and
+  every intermediate state. No clock, randomness or I/O.
+- **Verifier** (`evaluateAssertions`): an auditor for each of the 23 assertion
+  types the pack uses, judged over the log, states and the adapter's exports
+  (memory stores, retrieval probes, outputs, costs, evaluator hashes, session
+  inputs). Pack rules written only in prose take structured fields
+  (`first`/`then`, `bound`, `any_of`); without them, without the evidence they
+  need, or for an unknown type, the verdict is UNSUPPORTED — never PASS. A
+  correct reply cannot repair a wrong state.
+- **Records** (`learningResultRecordSchema`, `learningRunManifestSchema`): one
+  record per scored (fixture, task, arm, repeat), with every verdict and the
+  arm's full costs; a record cannot be `Passed` with a non-PASS verdict.
+
+The package tests replay all twelve pack fixtures: every reference transcript
+reproduces the pack's expected responses, the verifier passes every reference
+solution, and a deliberately wrong run of each fixture fails the assertions
+that guard it. Those fixtures and their rules live in `packages/agent/test/`,
+outside the build.
+
+What it is not: no agent, model, memory system, arm, scheduler or statistics.
+The product's harness seeds its memory per arm, drives its own runner against
+the world, exports the evidence its system claims to hold, and owns the
+comparison (Nessie: `worker/test-harness/learning/`). Passing these small
+deterministic fixtures shows a mechanism works; it does not show robustness to
+long documents, real interfaces or stochastic tools.
+
 ## Target product wiring
 
 - On the **server-side per-principal memory** (remember.ninja) — experience + skills are part of that memory, namespaced per product, and (for inputs from the user's world) fed **only** through the gate ([identity-and-data-separation.md](identity-and-data-separation.md)).
@@ -76,7 +120,7 @@ The loop needs a scorecard, or "self-improving" optimises the wrong thing. For a
 
 - Reasoning / outcome **schema** in remember.ninja (structured vs free-text); how outcomes are captured (explicit + implicit + realised impact).
 - Cross-product / cross-user **pattern & skill sharing** vs strict per-tenant isolation.
-- Skill **security / sandboxing** model; promotion **thresholds**; the **eval harness**.
+- Skill **security / sandboxing** model; promotion **thresholds**. (The deterministic eval engine now ships — see [Evaluation engine](#evaluation-engine); arms, live-model runs and their statistics stay in each product's harness.)
 
 ## Explicit personal instructions
 

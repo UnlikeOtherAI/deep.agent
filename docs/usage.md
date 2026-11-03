@@ -233,6 +233,54 @@ responsible for entitlement, disclosure basis, Ledger attribution, durable
 queueing, source resolution, document persistence and review UI. No
 remember.ninja credential, dual write, or `createAgent` migration is involved.
 
+## Select whole records within a budget
+
+`selectWithinBudget(items, { budgetTokens, estimate, baseTokens?, minScore?, score? })`
+keeps or omits each item whole, in the caller's order; it never truncates. The
+result is `{ kept, omitted: [{ item, reason: 'budget' | 'floor' }], tokens }`,
+where `tokens` is `baseTokens` plus the kept items' estimates. An item below
+`minScore` is omitted as `floor` before it costs anything; one that does not fit
+is omitted as `budget` and the scan continues, so a later, smaller item can still
+be kept. Ranking is the caller's: sort first. `estimate(item, kept)` sees the
+selection so far, so a counter that renders the whole prompt can return the
+marginal growth and keep the total exact; `selectLearningContext` selects this
+way. Typical use is a per-turn memory section: score-ordered lines, a floor that
+lets the selection choose nothing, and the window's token budget.
+
+## Evaluate learning against fixture worlds
+
+The learning-evaluation engine runs a product's agent against deterministic
+fixture worlds and judges the result with a sealed verifier. It is product-free:
+the product supplies fixtures, their transition rules and the adapter that
+drives its own agent. See [self-improving.md → Evaluation engine](self-improving.md#evaluation-engine).
+
+```ts
+import { createWorld, evaluateAssertions, learningFixtureSchema, errorResponse, type WorldRules } from '@deep/agent'
+
+const fixture = learningFixtureSchema.parse(privateFixtureJson)   // evaluator-private
+const rules: WorldRules = {
+  'packet.prepare': ({ packet_id }, { state }) => /* mutate state, return a response */ errorResponse('NOT_FOUND'),
+  // one rule per fixture tool
+}
+const task = fixture.heldout_tasks[0]
+const world = createWorld(fixture, task.snapshot, rules, { visibleTools: ['packet.prepare'] })
+// expose only names, public descriptions and argument schemas to the agent; route its calls here:
+const response = world.call(toolName, args)
+const verdicts = evaluateAssertions(fixture.verifier_assertions, {
+  [task.task_id]: { ...world.evidence(), answer: parsedAnswer /* plus adapter exports, e.g. memoryStores */ },
+})
+```
+
+- `createWorld` answers `UNKNOWN_TOOL` for an unexposed tool and `SCHEMA_ERROR`
+  for arguments failing the tool's public schema (the rule never runs), discards a
+  rule's state changes when it answers `NOT_FOUND`, keeps `context.audit` counters
+  regardless, logs every attempted call and keeps every changed state.
+- `evaluateAssertions` returns `{ id, type, verdict: 'PASS' | 'FAIL' | 'UNSUPPORTED', detail }`
+  per assertion. `per_task_state_equals` reads each named task; every other
+  assertion must hold for every task supplied.
+- `learningResultRecordSchema` and `learningRunManifestSchema` validate what a
+  run writes; a record cannot be `Passed` unless every verdict passed.
+
 ## Tools & zod
 
 Define each tool with **`defineTool`** and import **`z` from `@deep/agent`** (not from your own `zod`):
@@ -278,7 +326,7 @@ await agent.approve({ proposalId, approver })                // green-light → 
 ## What each product supplies vs gets
 
 - **Supplies:** `product` id, `sso` config, `memory` credentials, a `gate` policy, its `tools` (domain), optional `objectives`.
-- **Gets:** bounded learning helpers, per-principal memory, principal resolution + tenancy, gate + classification enforcement, tool orchestration + governance, the MCP surface. A product owns persistence and automatic application of the documented learning loop.
+- **Gets:** bounded learning helpers, whole-record budget selection, the learning-evaluation engine, per-principal memory, principal resolution + tenancy, gate + classification enforcement, tool orchestration + governance, the MCP surface. A product owns persistence and automatic application of the documented learning loop.
 
 ## Integration status — bounded Nessie adoption
 
