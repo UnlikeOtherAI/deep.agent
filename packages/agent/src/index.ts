@@ -366,6 +366,8 @@ export {
   type BudgetOmissionReason,
 } from './select-within-budget.js'
 
+export * from './learning-eval/index.js'
+
 // Re-export the dependency packages so a product can import everything from
 // `@deep/agent` (the architecture's "single package re-exporting the modules"
 // starting point — split later when a consumer needs one independently).
