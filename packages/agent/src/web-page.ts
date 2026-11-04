@@ -25,6 +25,22 @@ export type WebPageOptions = {
 /** Conservative cleanup: retain article headers, footnotes, caveats and citations. */
 export const cleanWebHtml = (html: string, url: string): string => convert(html, {
   wordwrap: false,
+  formatters: {
+    sourceLink: (element, walk, builder) => {
+      walk(element.children, builder)
+      const attributes: unknown = element.attribs
+      if (!attributes || typeof attributes !== 'object') return
+      const href = (attributes as Record<string, unknown>).href
+      if (typeof href !== 'string' || !href.trim()) return
+      try {
+        const target = new URL(href, url)
+        if (!['http:', 'https:', 'mailto:', 'tel:'].includes(target.protocol)) return
+        const child = element.children.length === 1 ? element.children[0] : undefined
+        const label: unknown = child?.type === 'text' ? child.data : undefined
+        if (label !== target.href) builder.addInline(` [${target.href}]`)
+      } catch { /* A malformed target must not erase the visible label. */ }
+    },
+  },
   selectors: [
     { selector: 'nav', format: 'skip' },
     { selector: '[hidden]', format: 'skip' },
@@ -32,12 +48,7 @@ export const cleanWebHtml = (html: string, url: string): string => convert(html,
     { selector: 'template', format: 'skip' },
     { selector: 'form', format: 'block' },
     ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((selector) => ({ selector, options: { uppercase: false } })),
-    { selector: 'a', options: { pathRewrite: (href: string): string => {
-      try {
-        const target = new URL(href, url)
-        return ['http:', 'https:', 'mailto:', 'tel:'].includes(target.protocol) ? target.href : ''
-      } catch { return '' }
-    } } },
+    { selector: 'a', format: 'sourceLink' },
   ],
 })
 
