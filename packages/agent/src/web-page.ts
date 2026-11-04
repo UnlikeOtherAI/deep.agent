@@ -30,7 +30,7 @@ export const cleanWebHtml = (html: string, url: string): string => convert(html,
     { selector: '[hidden]', format: 'skip' },
     { selector: '[aria-hidden="true"]', format: 'skip' },
     { selector: 'template', format: 'skip' },
-    { selector: 'form', format: 'skip' },
+    { selector: 'form', format: 'block' },
     { selector: 'a', options: { baseUrl: url } },
   ],
 })

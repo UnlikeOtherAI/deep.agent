@@ -8,7 +8,7 @@ import { createPublicWebTransport } from './web-transport.js'
 
 const page = (status: number, headers: IncomingMessage['headers'], text = ''): IncomingMessage => {
   const stream = new PassThrough()
-  const response = stream as IncomingMessage
+  const response = stream as unknown as IncomingMessage
   response.statusCode = status
   response.headers = headers
   queueMicrotask(() => { stream.end(text) })

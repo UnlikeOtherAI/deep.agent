@@ -71,7 +71,7 @@ test('status, binary responses and cancellation fail instead of returning mislea
 test('public admission rejects credentialed URLs, literal, mapped and DNS-resolved private destinations', async () => {
   for (const url of ['http://127.1', 'https://[::1]', 'http://[::ffff:127.0.0.1]',
     'http://user:password@example.com', 'file:///etc/passwd', 'http://device.local']) {
-    assert.throws(() => publicWebUrl(url), undefined, url)
+    assert.throws(() => publicWebUrl(url), Error, url)
   }
   for (const address of ['10.0.0.1', '100.64.0.1', '169.254.169.254', '192.0.2.1', '::1', 'fc00::1']) {
     assert.equal(isPublicAddress(address), false, address)
@@ -138,7 +138,7 @@ test('search passes the exact query, invocation and cancellation to the configur
 test('createAgent advertises the default automatically, allows disabling and keeps runs independent', async () => {
   const seen: string[][] = []
   const model: ModelClient = { run: (request) => {
-    seen.push(request.tools.map((tool) => tool.toolName))
+    seen.push((request.tools ?? []).map((tool) => tool.toolName))
     return Promise.resolve({ outputText: 'done', toolCalls: [], finishReason: 'stop',
       provider: 'stub', model: 'stub', requestId: createRunIdentity().runId, invocations: [] })
   } }
@@ -198,4 +198,13 @@ test('automatic tool dispatch reads a source, retrieves its late fact and respec
   assert.equal(disabled.finalText, 'disabled')
   assert.equal(disabled.toolCalls[0]?.success, false)
   assert.equal(reads, 1)
+})
+
+
+test('a whole-page form container retains its article and citation', () => {
+  const text = cleanWebHtml('<form><h1>WebForms study</h1><article>Measured pH 4.2. '
+    + '<a href="/primary">Primary study</a></article><input name="search"></form>', 'https://example.com')
+  assert(text.includes('WebForms study'))
+  assert(text.includes('pH 4.2'))
+  assert(text.includes('https://example.com/primary'))
 })
