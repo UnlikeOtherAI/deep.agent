@@ -40,11 +40,17 @@ const agent = createAgent({
   memory:   new InMemoryStore(), // development-only; product supplies its runtime store
   identity: new UoaIdentityProvider({ issuer: 'https://authentication.unlikeotherai.com' }),
   tools:    [ fundingMonitor, commodityMonitor, regulationMonitor ],  // the product's domain
+  web:      {}, // basic public-page reading; false disables it, { search } adds the host's search provider
   gate:     { defaultClassification: 'TENANT' },      // optional data-wall hook (redaction/audit: TODO)
 })
 ```
 
 ## Run
+
+Every `createAgent` run has the shared `web_gather` tool unless `web: false` is
+set. It reads public URLs and follows model-selected source links without a
+crawler service. [Web gathering](web-gathering.md) documents search adapters,
+evidence readback, limits and integration into host-owned runners.
 
 ```ts
 const result = await agent.run({

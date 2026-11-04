@@ -26,6 +26,11 @@
   "dependencies": {
     "@deep/identity": "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#de90582cf450fba20a3c3e2a5d572df7f0512ab8&path:packages/identity",
     "@deep/memory": "git+ssh://git@github.com/UnlikeOtherAI/deep.agent.git#3c4b978331391f5bca25cff5ae7475d70e03124f&path:packages/memory",
-    "zod": "3.25.76"
+    "zod": "3.25.76",
+    "html-to-text": "9.0.5",
+    "ipaddr.js": "2.2.0"
+  },
+  "devDependencies": {
+    "@types/html-to-text": "9.0.4"
   }
 }

@@ -379,3 +379,8 @@ export {
   proposeContextPolicyPromotion,
   type ContextPolicy, type PolicySplit, type PolicyFixture, type PolicyTrial, type PolicyGate, type PolicyPromotion,
 } from './context-policy.js'
+
+export { gatherWeb, createWebGatheringSession, type WebGatheringOptions, type WebGatheringRequest,
+  type WebGatheringSession, type WebSearchClient, type WebSearchRequest } from './web-gathering.js'
+export { readWebPage, cleanWebHtml, type WebPage, type WebPageOptions } from './web-page.js'
+export { type WebTransport, type WebResponse } from './web-transport.js'

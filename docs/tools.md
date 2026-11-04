@@ -1,6 +1,8 @@
 # deep.agent — Tools & Orchestration
 
-The agent is **one orchestrator + a toolbox** — not a swarm of autonomous agents. Tools are **product-supplied**; deep.agent sequences and calls them.
+The agent is **one orchestrator + a toolbox**. Products supply domain tools;
+Deep Agent includes [basic public web gathering](web-gathering.md) by default.
+Set `web: false` to disable it. Search requires a host-supplied provider.
 
 ## Tools / sub-agents
 

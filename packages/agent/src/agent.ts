@@ -33,6 +33,7 @@ import {
   type RunIdentity,
 } from './run-identity.js'
 import { verifyDelegationAuditEdge } from './delegation-audit.js'
+import { createWebGatheringSession, type WebGatheringOptions } from './web-gathering.js'
 
 /** Optional gate hook (docs/tools.md / identity-and-data-separation.md). */
 export type GatePolicy = {
@@ -60,6 +61,8 @@ export type CreateAgentConfig = {
   identity: IdentityProvider
   /** Product-supplied tools. */
   tools?: readonly ToolDefinition[]
+  /** Basic public-web reading is enabled by default. Disable structurally with false. */
+  web?: false | WebGatheringOptions
   /** Optional gate policy. */
   gate?: GatePolicy
   /** Budget overrides for the run loop. */
@@ -241,7 +244,11 @@ export const childRunInput = (
 ): RunInput => ({ ...input, parentInvocation: context.invocation, abortSignal: context.abortSignal })
 
 export const createAgent = (config: CreateAgentConfig): Agent => {
-  const registry = new ToolRegistry(config.tools ?? [])
+  // Validate explicit tools now; defaults belong to one run, never to restricted registries.
+  const supplied = new ToolRegistry(config.tools ?? [])
+  if (config.web !== false && supplied.has('web_gather')) {
+    throw new Error('Duplicate tool name: web_gather. Set web: false to supply your own implementation.')
+  }
   const budget: BudgetLimits = { ...DEFAULT_BUDGET, ...config.budget }
   const defaultClassification: Classification =
     config.gate?.defaultClassification ?? 'TENANT'
@@ -256,161 +263,167 @@ export const createAgent = (config: CreateAgentConfig): Agent => {
     const runId = identity.runId
     const principal = await resolvePrincipal(config.identity, input)
     const namespace = namespaceFor(product, principal)
+    const web = config.web === false ? undefined : createWebGatheringSession(config.web)
+    const registry = new ToolRegistry([...(config.tools ?? []), ...(web ? [web.tool] : [])])
+    try {
 
-    // Recall: surface this principal's relevant prior memory before reasoning.
-    const recalledHits: MemorySearchHit[] = await config.memory.search({
-      namespace,
-      principal: memoryPrincipal(principal),
-      query: input.objective ? `${input.objective}\n${input.input}` : input.input,
-      limit: MAX_RECALL,
-    })
-    const recalled = recalledHits.map((hit) => hit.record)
-
-    // Assemble the system prompt + recalled memory + user input through the
-    // single assembly home (prompt-assembly.ts). Recalled memory is emitted as
-    // a lower-authority fenced message, NOT inlined into the system tier.
-    const { messages } = assemble({
-      systemPrompt: config.systemPrompt,
-      objective: input.objective,
-      skillInstructions: config.skillInstructions,
-      recalled,
-      userInput: input.input,
-    })
-
-    const toolCalls: RunToolCall[] = []
-
-    const callbacks: LoopCallbacks = {
-      onIterationStart: () => Promise.resolve(),
-      onToolCallStart: () => Promise.resolve(),
-      onToolCallEnd: (toolName, result, durationMs, success, inputSummary, _startedAt, toolCallId) => {
-        toolCalls.push({
-          name: toolName,
-          toolCallId,
-          effect: registry.effectFor(toolName),
-          output: result,
-          durationMs,
-          success,
-          inputSummary,
-        })
-        return Promise.resolve()
-      },
-      onTextDelta: () => Promise.resolve(),
-      onBudgetExhausted: () => Promise.resolve(),
-    }
-
-    const loopResult = await runAgenticLoop({
-      budget,
-      callbacks,
-      tools: registry.descriptors(),
-      initialMessages: messages,
-      runInference: (msgs) =>
-        config.model.run({
-          messages: msgs,
-          tools: registry.descriptors(),
-          model: config.modelName,
-        }),
-      executeTool: async (toolName, args, toolCallId, invocation) => {
-        const toolContext: ToolContext = {
-          principal,
-          objective: input.objective,
-          runId,
-          toolCallId,
-          invocation: createParentRunInvocation(runId, toolCallId),
-          runIdentity: identity,
-          abortSignal: input.abortSignal,
-        }
-        const outcome = await registry.dispatch(toolName, args, toolContext)
-        if (outcome.delegationAudit) {
-          if (!invocation) {
-            throw new Error('delegation audit requires one exact provider invocation record for its tool call')
-          }
-          invocation.metadata = {
-            ...invocation.metadata,
-            delegationAudit: verifyDelegationAuditEdge(
-              outcome.delegationAudit,
-              toolContext.invocation,
-              principal,
-            ),
-          }
-        }
-        return {
-          output: truncateToolResult(outcome.output),
-          success: outcome.success,
-          inputSummary: summarizeToolInput(args),
-        }
-      },
-      abortSignal: input.abortSignal,
-      checkCancelled: () => Promise.resolve(input.abortSignal?.aborted ?? false),
-    })
-
-    // Write-back: persist the run's conclusion as a classified, provenanced
-    // memory. The U6 write-provenance gate makes provenance a *derived* property:
-    // it clamps a caller-asserted provenance to what the run substantiates and
-    // tags the record with a taint marker the recall fence (U1) honours, so a
-    // model-inferred claim (incl. one that absorbed an untrusted tool/report body)
-    // can never be persisted as a verified `observed-from-source` fact.
-    const memoryWrites: RunMemoryWrite[] = []
-    if (input.remember) {
-      // Taint propagates through recall→write: if this run recalled any tainted
-      // (untrusted-derived) memory, a model-authored write that reasoned over it
-      // is itself untrusted-derived — it cannot be laundered to first-party.
-      const consumedTaintedMemory = recalled.some((record) => record.tainted === true)
-      const gated = gateMemoryProvenance(
-        {
-          provenance: input.remember.provenance,
-          derivedFrom: input.remember.derivedFrom,
-        },
-        {
-          // Fail-safe: any tool output in the run taints a model-authored memory.
-          consumedToolOutput: toolCalls.length > 0,
-          // ...as does any tainted memory recalled into this run.
-          consumedTaintedMemory,
-          userConfirmedContent: input.remember.userConfirmed,
-        },
-        { onOverAssertion },
-      )
-      const record = await config.memory.write({
+      // Recall: surface this principal's relevant prior memory before reasoning.
+      const recalledHits: MemorySearchHit[] = await config.memory.search({
         namespace,
         principal: memoryPrincipal(principal),
-        content: input.remember.content,
-        classification: input.remember.classification ?? defaultClassification,
-        provenance: gated.provenance,
-        source: gated.source,
-        derivedFrom: gated.derivedFrom,
-        importance: input.remember.importance,
+        query: input.objective ? `${input.objective}\n${input.input}` : input.input,
+        limit: MAX_RECALL,
       })
-      memoryWrites.push({
-        id: record.id,
-        content: record.content,
-        classification: record.classification,
-        provenance: record.provenance,
-        source: record.source,
-        tainted: record.tainted,
-        provenanceDowngraded: gated.downgraded,
-      })
-    }
+      const recalled = recalledHits.map((hit) => hit.record)
 
-    const result: RunResult = {
-      runId,
-      identity,
-      parentInvocation,
-      finalText: loopResult.finalText,
-      principal,
-      toolCalls,
-      memoryWrites,
-      recalled,
-      iterations: loopResult.iterations,
-      exhaustedBudget: loopResult.exhaustedBudget,
-      totalTokensUsed: loopResult.totalTokensUsed,
-      invocations: loopResult.invocations,
+      // Assemble the system prompt + recalled memory + user input through the
+      // single assembly home (prompt-assembly.ts). Recalled memory is emitted as
+      // a lower-authority fenced message, NOT inlined into the system tier.
+      const { messages } = assemble({
+        systemPrompt: config.systemPrompt,
+        objective: input.objective,
+        skillInstructions: config.skillInstructions,
+        recalled,
+        userInput: input.input,
+      })
+
+      const toolCalls: RunToolCall[] = []
+
+      const callbacks: LoopCallbacks = {
+        onIterationStart: () => Promise.resolve(),
+        onToolCallStart: () => Promise.resolve(),
+        onToolCallEnd: (toolName, result, durationMs, success, inputSummary, _startedAt, toolCallId) => {
+          toolCalls.push({
+            name: toolName,
+            toolCallId,
+            effect: registry.effectFor(toolName),
+            output: result,
+            durationMs,
+            success,
+            inputSummary,
+          })
+          return Promise.resolve()
+        },
+        onTextDelta: () => Promise.resolve(),
+        onBudgetExhausted: () => Promise.resolve(),
+      }
+
+      const loopResult = await runAgenticLoop({
+        budget,
+        callbacks,
+        tools: registry.descriptors(),
+        initialMessages: messages,
+        runInference: (msgs) =>
+          config.model.run({
+            messages: msgs,
+            tools: registry.descriptors(),
+            model: config.modelName,
+          }),
+        executeTool: async (toolName, args, toolCallId, invocation) => {
+          const toolContext: ToolContext = {
+            principal,
+            objective: input.objective,
+            runId,
+            toolCallId,
+            invocation: createParentRunInvocation(runId, toolCallId),
+            runIdentity: identity,
+            abortSignal: input.abortSignal,
+          }
+          const outcome = await registry.dispatch(toolName, args, toolContext)
+          if (outcome.delegationAudit) {
+            if (!invocation) {
+              throw new Error('delegation audit requires one exact provider invocation record for its tool call')
+            }
+            invocation.metadata = {
+              ...invocation.metadata,
+              delegationAudit: verifyDelegationAuditEdge(
+                outcome.delegationAudit,
+                toolContext.invocation,
+                principal,
+              ),
+            }
+          }
+          return {
+            output: truncateToolResult(outcome.output),
+            success: outcome.success,
+            inputSummary: summarizeToolInput(args),
+          }
+        },
+        abortSignal: input.abortSignal,
+        checkCancelled: () => Promise.resolve(input.abortSignal?.aborted ?? false),
+      })
+
+      // Write-back: persist the run's conclusion as a classified, provenanced
+      // memory. The U6 write-provenance gate makes provenance a *derived* property:
+      // it clamps a caller-asserted provenance to what the run substantiates and
+      // tags the record with a taint marker the recall fence (U1) honours, so a
+      // model-inferred claim (incl. one that absorbed an untrusted tool/report body)
+      // can never be persisted as a verified `observed-from-source` fact.
+      const memoryWrites: RunMemoryWrite[] = []
+      if (input.remember) {
+        // Taint propagates through recall→write: if this run recalled any tainted
+        // (untrusted-derived) memory, a model-authored write that reasoned over it
+        // is itself untrusted-derived — it cannot be laundered to first-party.
+        const consumedTaintedMemory = recalled.some((record) => record.tainted === true)
+        const gated = gateMemoryProvenance(
+          {
+            provenance: input.remember.provenance,
+            derivedFrom: input.remember.derivedFrom,
+          },
+          {
+            // Fail-safe: any tool output in the run taints a model-authored memory.
+            consumedToolOutput: toolCalls.length > 0,
+            // ...as does any tainted memory recalled into this run.
+            consumedTaintedMemory,
+            userConfirmedContent: input.remember.userConfirmed,
+          },
+          { onOverAssertion },
+        )
+        const record = await config.memory.write({
+          namespace,
+          principal: memoryPrincipal(principal),
+          content: input.remember.content,
+          classification: input.remember.classification ?? defaultClassification,
+          provenance: gated.provenance,
+          source: gated.source,
+          derivedFrom: gated.derivedFrom,
+          importance: input.remember.importance,
+        })
+        memoryWrites.push({
+          id: record.id,
+          content: record.content,
+          classification: record.classification,
+          provenance: record.provenance,
+          source: record.source,
+          tainted: record.tainted,
+          provenanceDowngraded: gated.downgraded,
+        })
+      }
+
+      const result: RunResult = {
+        runId,
+        identity,
+        parentInvocation,
+        finalText: loopResult.finalText,
+        principal,
+        toolCalls,
+        memoryWrites,
+        recalled,
+        iterations: loopResult.iterations,
+        exhaustedBudget: loopResult.exhaustedBudget,
+        totalTokensUsed: loopResult.totalTokensUsed,
+        invocations: loopResult.invocations,
+      }
+      await config.onRunComplete?.({
+        runId,
+        parentInvocation,
+        toolCalls,
+        invocations: loopResult.invocations,
+      })
+      return result
+    } finally {
+      web?.close()
     }
-    await config.onRunComplete?.({
-      runId,
-      parentInvocation,
-      toolCalls,
-      invocations: loopResult.invocations,
-    })
-    return result
   }
 
   return { run }
