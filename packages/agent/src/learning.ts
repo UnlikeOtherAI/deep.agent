@@ -11,6 +11,7 @@ import { z } from 'zod'
 
 import { estimateMessagesTokens } from './context-management.js'
 import { fenceUntrusted } from './prompt-assembly.js'
+import { selectWithinBudget } from './select-within-budget.js'
 import type { InvocationRecord, ProviderMessage } from './model.js'
 
 export const LEARNING_DOCUMENT_ROLES = [
@@ -269,30 +270,34 @@ export const selectLearningContext = (input: {
     || !['observed', 'explicitly-confirmed'].includes(item.provenance)))) {
     throw new LearningInputError('Explicit human instruction requires a caller-observed human message')
   }
-  const selectedEvidence: LearningEvidence[] = []
-  const selectedDocuments: LearningDocument[] = []
-  const omittedEvidenceIds: string[] = []
-  const omittedDocumentIds: string[] = []
-  for (const item of evidence) {
-    const candidate: LearningContextSelection = {
-      evidence: [...selectedEvidence, item], documents: selectedDocuments,
-      omittedEvidenceIds: [], omittedDocumentIds: [], estimatedTokens: 0,
+  const tokensOf = (evidence: readonly LearningEvidence[], documents: readonly LearningDocument[]): number =>
+    estimatePromptTokens(distilPrompt({
+      evidence, documents, omittedEvidenceIds: [], omittedDocumentIds: [], estimatedTokens: 0,
       maxInputTokens: input.maxInputTokens,
-    }
-    if (estimatePromptTokens(distilPrompt(candidate), input.countTokens) <= input.maxInputTokens) {
-      selectedEvidence.push(item)
-    } else omittedEvidenceIds.push(item.id)
+    }), input.countTokens)
+  // The bound applies to the whole prompt, so a record costs its marginal prompt
+  // growth over what is already kept; the kept costs then sum to the exact total.
+  const selectPhase = <T>(items: readonly T[], render: (kept: readonly T[]) => number) => {
+    let keptLength = 0
+    let keptTokens = render([])
+    return selectWithinBudget(items, {
+      budgetTokens: input.maxInputTokens,
+      baseTokens: keptTokens,
+      estimate: (item, kept) => {
+        if (kept.length !== keptLength) {
+          keptLength = kept.length
+          keptTokens = render(kept)
+        }
+        return render([...kept, item]) - keptTokens
+      },
+    })
   }
-  for (const item of documents) {
-    const candidate: LearningContextSelection = {
-      evidence: selectedEvidence, documents: [...selectedDocuments, item],
-      omittedEvidenceIds: [], omittedDocumentIds: [], estimatedTokens: 0,
-      maxInputTokens: input.maxInputTokens,
-    }
-    if (estimatePromptTokens(distilPrompt(candidate), input.countTokens) <= input.maxInputTokens) {
-      selectedDocuments.push(item)
-    } else omittedDocumentIds.push(item.id)
-  }
+  const evidencePhase = selectPhase(evidence, (kept) => tokensOf(kept, []))
+  const selectedEvidence = evidencePhase.kept
+  const documentPhase = selectPhase(documents, (kept) => tokensOf(selectedEvidence, kept))
+  const selectedDocuments = documentPhase.kept
+  const omittedEvidenceIds = evidencePhase.omitted.map(({ item }) => item.id)
+  const omittedDocumentIds = documentPhase.omitted.map(({ item }) => item.id)
   const selection = {
     evidence: selectedEvidence,
     documents: selectedDocuments,

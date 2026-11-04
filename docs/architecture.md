@@ -24,7 +24,7 @@ Companion to [brief.md](brief.md). `@deep/agent` is a TypeScript library: a prod
 
 | Package | Role |
 |---------|------|
-| `@deep/agent` | the runtime — `createAgent` / `run` / `propose` / `approve`, the orchestrator + the self-improving loop |
+| `@deep/agent` | the runtime — `createAgent` / `run` / `propose` / `approve`, the orchestrator, plus standalone helpers: bounded learning proposals, `selectWithinBudget` and the learning-eval engine (`learning-eval/`). The self-improving loop itself is target architecture, not shipped ([self-improving.md](self-improving.md)) |
 | `@deep/memory` | memory types, classification rules and local development store; service consumers import the canonical **remember.ninja** SDK directly |
 | `@deep/identity` | the **SSO** client (Unlike Other Authenticator) → principals (org / team / user, role per team) |
 | `@deep/gate` | the local redaction **trust-gate** + audit and the **classification** model (the data wall) |

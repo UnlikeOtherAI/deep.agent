@@ -11,6 +11,6 @@
       "@deep/memory": ["../memory/src/index.ts"]
     }
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "test/**/*.ts"],
   "exclude": ["dist"]
 }
