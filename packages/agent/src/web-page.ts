@@ -31,7 +31,13 @@ export const cleanWebHtml = (html: string, url: string): string => convert(html,
     { selector: '[aria-hidden="true"]', format: 'skip' },
     { selector: 'template', format: 'skip' },
     { selector: 'form', format: 'block' },
-    { selector: 'a', options: { baseUrl: url } },
+    ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((selector) => ({ selector, options: { uppercase: false } })),
+    { selector: 'a', options: { pathRewrite: (href: string): string => {
+      try {
+        const target = new URL(href, url)
+        return ['http:', 'https:'].includes(target.protocol) ? target.href : ''
+      } catch { return '' }
+    } } },
   ],
 })
 
