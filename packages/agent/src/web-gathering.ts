@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 import { defineTool, type ToolContext, type ToolDefinition } from './tools.js'
 import { readWebPage, type WebPageOptions } from './web-page.js'
+import { abortableWebWork } from './web-transport.js'
 
 export type WebSearchRequest = { query: string; signal?: AbortSignal; context?: ToolContext }
 /** A host adapter owns search credentials, metering, egress and source authorization. */
@@ -30,7 +31,8 @@ export const gatherWeb = async (
   if (request.action === 'search') {
     if (!options.search) throw new Error('No public web search provider is configured.')
     if (!request.query?.trim()) throw new Error('Search requires a query.')
-    return options.search({ query: request.query, signal: options.signal, context: options.context })
+    const work = options.search({ query: request.query, signal: options.signal, context: options.context })
+    return options.signal ? abortableWebWork(work, options.signal) : work
   }
   if (!request.url) throw new Error(`${request.action} requires a URL.`)
   return readWebPage(request.url, options)
@@ -86,7 +88,10 @@ export const createWebGatheringSession = (
         if (!args.sourceId) throw new Error('Evidence read requires sourceId.')
         return slice(args.sourceId, args.offset)
       }
-      const result = await gatherWeb(args, { ...options, context, signal: context.abortSignal ?? options.signal })
+      const signals = [context.abortSignal, options.signal].filter((signal): signal is AbortSignal => !!signal)
+      const signal = signals.length ? AbortSignal.any(signals) : undefined
+      const result = await gatherWeb({ action: args.action, url: args.url, query: args.query },
+        { ...options, context, signal })
       const evidence = JSON.stringify(result)
       if (evidence.length > MAX_RETAINED_CHARS) throw new Error('Web result exceeds this run’s evidence capacity.')
       const sourceId = createHash('sha256').update(evidence).digest('hex')
