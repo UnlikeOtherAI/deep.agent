@@ -48,6 +48,7 @@ export const createWebGatheringSession = (
   options: WebGatheringOptions = {},
 ): WebGatheringSession => {
   const retained = new Map<string, string>()
+  const lifetime = new AbortController()
   let retainedChars = 0
   let owner: string | undefined
   let closed = false
@@ -83,15 +84,18 @@ export const createWebGatheringSession = (
     }),
     run: async (args, context) => {
       bind(context)
-      context.abortSignal?.throwIfAborted()
+      const signals = [context.abortSignal, options.signal, lifetime.signal]
+        .filter((signal): signal is AbortSignal => !!signal)
+      const signal = AbortSignal.any(signals)
+      signal.throwIfAborted()
       if (args.action === 'evidence') {
         if (!args.sourceId) throw new Error('Evidence read requires sourceId.')
         return slice(args.sourceId, args.offset)
       }
-      const signals = [context.abortSignal, options.signal].filter((signal): signal is AbortSignal => !!signal)
-      const signal = signals.length ? AbortSignal.any(signals) : undefined
       const result = await gatherWeb({ action: args.action, url: args.url, query: args.query },
         { ...options, context, signal })
+      bind(context)
+      signal.throwIfAborted()
       const evidence = JSON.stringify(result)
       if (evidence.length > MAX_RETAINED_CHARS) throw new Error('Web result exceeds this run’s evidence capacity.')
       const sourceId = createHash('sha256').update(evidence).digest('hex')
@@ -108,5 +112,5 @@ export const createWebGatheringSession = (
       return slice(sourceId, 0)
     },
   })
-  return { tool, close: () => { closed = true; retained.clear(); retainedChars = 0 } }
+  return { tool, close: () => { closed = true; lifetime.abort(); retained.clear(); retainedChars = 0 } }
 }

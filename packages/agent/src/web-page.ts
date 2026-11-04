@@ -59,7 +59,7 @@ export const readWebPage = async (input: string, options: WebPageOptions = {}): 
   const text = html ? cleanWebHtml(decoded, url) : decoded
   signal.throwIfAborted()
   return { requestedUrl, url, status: response.status, contentType: response.contentType,
-    fetchedAt: (options.now?.() ?? new Date()).toISOString(), text,
+    fetchedAt: (options.now?.() ?? new Date()).toISOString(),
     contentHash: createHash('sha256').update(text).digest('hex'),
-    responseTruncated: response.responseTruncated || response.body.byteLength > WEB_RESPONSE_BYTES }
+    responseTruncated: response.responseTruncated || response.body.byteLength > WEB_RESPONSE_BYTES, text }
 }

@@ -7,11 +7,12 @@ import { test } from 'node:test'
 import { createPublicWebTransport } from './web-transport.js'
 
 const page = (status: number, headers: IncomingMessage['headers'], text = ''): IncomingMessage => {
-  const stream = new PassThrough() as IncomingMessage
-  stream.statusCode = status
-  stream.headers = headers
-  queueMicrotask(() => stream.end(text))
-  return stream
+  const stream = new PassThrough()
+  const response = stream as IncomingMessage
+  response.statusCode = status
+  response.headers = headers
+  queueMicrotask(() => { stream.end(text) })
+  return response
 }
 
 test('each redirect resolves again, pins the dial and reports the final URL', async () => {

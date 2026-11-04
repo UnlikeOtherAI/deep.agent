@@ -152,3 +152,50 @@ test('createAgent advertises the default automatically, allows disabling and kee
   assert.doesNotThrow(() => createAgent({ ...config, tools: [session.tool], web: false }))
   session.close()
 })
+
+
+test('closing an active session cancels its adapter and prevents late evidence publication', async () => {
+  let finish: (result: unknown) => void = () => undefined
+  const session = createWebGatheringSession({ search: () => new Promise((resolve) => { finish = resolve }) })
+  const registry = new ToolRegistry([session.tool])
+  const pending = registry.dispatch('web_gather', { action: 'search', query: 'source' }, context())
+  session.close()
+  await assert.rejects(pending)
+  finish({ secret: 'late result' })
+  await assert.rejects(registry.dispatch('web_gather', { action: 'search', query: 'source' }, context()), /completed/)
+})
+
+
+test('automatic tool dispatch reads a source, retrieves its late fact and respects web:false', async () => {
+  let reads = 0
+  let step = 0
+  const model: ModelClient = { run: (request) => {
+    const last = request.messages.filter((message) => message.role === 'tool').at(-1)?.content ?? ''
+    const call = (args: Record<string, unknown>) => ({ outputText: '',
+      toolCalls: [{ toolCallId: `gather-${step++}`, toolName: 'web_gather', arguments: args }],
+      finishReason: 'tool-call' as const, provider: 'stub', model: 'stub', requestId: 'req', invocations: [] })
+    if (!last) return Promise.resolve(call({ action: 'read', url: 'https://example.com' }))
+    if (last.includes('Unknown tool:')) return Promise.resolve({ outputText: 'disabled', toolCalls: [],
+      finishReason: 'stop', provider: 'stub', model: 'stub', requestId: 'req', invocations: [] })
+    const envelope = JSON.parse(last.slice(last.indexOf('\n') + 1, last.lastIndexOf('\n'))) as {
+      sourceId: string; nextOffset: number | null; content: string }
+    if (!envelope.content.includes('LATE FACT 42')) {
+      assert.notEqual(envelope.nextOffset, null)
+      return Promise.resolve(call({ action: 'evidence', sourceId: envelope.sourceId, offset: envelope.nextOffset }))
+    }
+    return Promise.resolve({ outputText: 'LATE FACT 42 — https://example.com/final/path', toolCalls: [],
+      finishReason: 'stop', provider: 'stub', model: 'stub', requestId: 'req', invocations: [] })
+  } }
+  const config = { model, memory: new InMemoryStore(), identity: new StaticIdentityProvider(principal) }
+  const result = await createAgent({ ...config, web: { transport: () => {
+    reads++; return Promise.resolve(response('<p>' + 'opening '.repeat(1_000) + 'LATE FACT 42</p>'))
+  } } }).run({ principal, input: 'Inspect the source and cite the late fact.' })
+  assert.match(result.finalText, /LATE FACT 42/)
+  assert.equal(reads, 1)
+  assert(result.toolCalls.length > 1)
+  assert(result.toolCalls.every((call) => call.success && call.effect === 'read'))
+  const disabled = await createAgent({ ...config, web: false }).run({ principal, input: 'Attempt a source read.' })
+  assert.equal(disabled.finalText, 'disabled')
+  assert.equal(disabled.toolCalls[0]?.success, false)
+  assert.equal(reads, 1)
+})
