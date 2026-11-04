@@ -13,6 +13,7 @@ not a required dependency for every consumer.
 - Memory: [docs/memory.md](docs/memory.md) — remember.ninja, per-principal namespacing.
 - Identity & data separation: [docs/identity-and-data-separation.md](docs/identity-and-data-separation.md) — SSO principals + the gate + the classification wall.
 - Tools & orchestration: [docs/tools.md](docs/tools.md) — sub-agents as tools + governance (propose → approve → act).
+- Default public web gathering, structural `web: false` disable, optional search and run-owned evidence: [docs/web-gathering.md](docs/web-gathering.md).
 - Usage: [docs/usage.md](docs/usage.md) — import & integrate. **Actual consumers today:** DeepTest (vendored), DeepSignal (filesystem link), and Nessie's standalone context and learning seams. Nessie retains its own agent runner and product authority; see the adoption table in [README.md](README.md).
 - Implementation blueprint: [docs/implementation.md](docs/implementation.md) — what we **port from Nessie** + **patterns from Hermes** (third-party, MIT).
 - Model fusion: [docs/fusion.md](docs/fusion.md) — panel-of-models + judge for high-stakes single-shot quality (the OpenRouter Fusion concept), and when *not* to use it.
