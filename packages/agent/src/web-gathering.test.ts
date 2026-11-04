@@ -208,3 +208,13 @@ test('a whole-page form container retains its article and citation', () => {
   assert(text.includes('pH 4.2'))
   assert(text.includes('https://example.com/primary'))
 })
+
+
+test('contact link targets remain evidence while executable links are omitted', () => {
+  const text = cleanWebHtml('<p><a href="mailto:press@example.org">Press contact</a> '
+    + '<a href="tel:+420123456789">Call</a> <a href="javascript:runPoison()">Unsafe</a></p>',
+  'https://example.com')
+  assert(text.includes('mailto:press@example.org'))
+  assert(text.includes('tel:+420123456789'))
+  assert(!text.includes('javascript:'))
+})

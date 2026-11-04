@@ -44,7 +44,8 @@ responses fail rather than bypassing the byte cap. URL credentials, local and
 special-use addresses are rejected. Every connection pins validated DNS answers;
 redirect destinations are validated again. HTML cleanup removes navigation,
 scripts and structurally hidden elements while retaining article headers,
-footnotes, caveats and whole-page form containers. It cannot infer relevance or detect every form of visual
+footnotes, caveats and whole-page form containers. Contact links retain their
+`mailto:` and `tel:` targets as evidence; transport still accepts only HTTP(S). It cannot infer relevance or detect every form of visual
 boilerplate. Non-HTML text retains its original text format; binary types fail.
 
 ## Host-owned runners

@@ -35,7 +35,7 @@ export const cleanWebHtml = (html: string, url: string): string => convert(html,
     { selector: 'a', options: { pathRewrite: (href: string): string => {
       try {
         const target = new URL(href, url)
-        return ['http:', 'https:'].includes(target.protocol) ? target.href : ''
+        return ['http:', 'https:', 'mailto:', 'tel:'].includes(target.protocol) ? target.href : ''
       } catch { return '' }
     } } },
   ],
